@@ -602,6 +602,9 @@ def load_registry():
             # A retired plugin's successor: where the old one is on, the
             # next run removes it and installs this one instead.
             "replaced_by": o.get("flsun_replaced_by", "").strip() or None,
+            # Updates itself once installed: the entry is only used to
+            # find the first release, never written for Moonraker.
+            "self_updates": o.get("flsun_self_updates", "").strip().lower() in ("yes", "true", "1"),
             # Git URLs the repo had before a rename on GitHub: clones still
             # on one of them count as this plugin and are moved to origin.
             "former": [u.strip() for u in
@@ -1228,7 +1231,7 @@ def write_update_entries(plugins, state, channels, updates_off=()):
             own_changed = set_own_entry(
                 own, p["name"], p["name"] not in updates_off) or own_changed
             continue
-        if p["name"] in updates_off:
+        if p["name"] in updates_off or p["self_updates"]:
             continue
         options = list(p["moonraker"])
         if p["kind"] == "web":

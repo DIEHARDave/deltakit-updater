@@ -138,22 +138,26 @@ def _t1_settings(new_root, log):
     os.replace(path + ".tmp", path)
 
 
-def _disable_self_update(new_root, log):
-    path = os.path.join(new_root, "config", "helixscreen.env")
+def _allow_self_update(install_dir, log):
+    """HelixScreen updates itself on the T1 Pro (tested 1.1.2 to
+    1.2.0-alpha.6): its installer takes the T1 for a 32-bit Pi (pi32) and
+    keeps our service and boot script. Takes out the line earlier versions
+    of this hook added. Returns True if the file changed."""
+    path = os.path.realpath(os.path.join(install_dir, "config", "helixscreen.env"))
     try:
         with open(path) as f:
             env = f.read()
     except FileNotFoundError:
-        env = ""
-    if re.search(r"^\s*%s=" % ENV_UPDATES, env, re.M):
-        return
-    log("Turning off HelixScreen's own updater; updates come from here")
-    if env and not env.endswith("\n"):
-        env += "\n"
-    env += ("\n# Set by FLSUN_Updater: HelixScreen's own updater can't install"
-            " on the T1 Pro.\n%s=1\n" % ENV_UPDATES)
-    with open(path, "w") as f:
-        f.write(env)
+        return False
+    new = re.sub(r"\n?# Set by FLSUN_Updater: HelixScreen's own updater can't"
+                 r" install on the T1 Pro\.\n", "\n", env)
+    new = re.sub(r"^\s*%s=.*\n?" % ENV_UPDATES, "", new, flags=re.M)
+    if new == env:
+        return False
+    log("Turning HelixScreen's own updater back on")
+    with open(path, "w") as f:  # in place: the launcher checks its owner
+        f.write(new)
+    return True
 
 
 def _own_pd():
@@ -340,7 +344,7 @@ def post_extract(spec, old_root, new_root, log):
     if os.path.isdir(old_cfg):
         _keep_config(old_cfg, new_cfg)
     _t1_settings(new_root, log)
-    _disable_self_update(new_root, log)
+    _allow_self_update(new_root, log)
     _link_user_config(new_root, log)
 
 
@@ -570,6 +574,7 @@ def at_boot(spec, log):
     doesn't save over them halfway."""
     changed = _install_boot_script(log)
     changed = _install_unit(log) or changed
+    changed = _allow_self_update(spec["abspath"], log) or changed
     if _link_state(spec["abspath"])[1] or _share_state():
         _stop_screen(spec["abspath"])
         _link_user_config(spec["abspath"], log)

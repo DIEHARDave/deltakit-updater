@@ -61,7 +61,7 @@ The plugin list is [extra_plugins.moonraker.conf](extra_plugins.moonraker.conf):
 | `lanetag-nfc` | Retired: renamed `lanetag-klipper`, which replaces it at the next update with the same settings. |
 | `flsun_nfc` | Retired: moved to `lanetag-klipper`, which replaces it at the next update with the same settings. |
 | `flsun_afc` | [FLSUN_AFC](https://github.com/DIEHARDave/deltakit-afc): **experimental, testers wanted.** The full [AFC-Klipper-Add-On](https://github.com/AFCProject/AFC-Klipper-Add-On) for filament changers (BoxTurtle, NightOwl, HTLF, Claymore, QuattroBox, OpenAMS, ViViD, EMU). Pick the unit in `flsun_afc_unit.conf`; AFC switches on once the unit board is plugged in. Needs `flsun_klipper`. |
-| `helixscreen` | [HelixScreen](https://github.com/prestonbrown/helixscreen) in place of FLSun's stock screen (beta), from HelixScreen's own releases. They have no T1 Pro package, so it installs the Centauri Carbon one (`helixscreen-cc1.zip`, built for the same CPU and screen) and sets it up for the T1. HelixScreen's in-app updater is turned off; updates come from the update manager. |
+| `helixscreen` | [HelixScreen](https://github.com/prestonbrown/helixscreen) in place of FLSun's stock screen (beta), from HelixScreen's own releases. They have no T1 Pro package, so it installs the Centauri Carbon one (`helixscreen-cc1.zip`, built for the same CPU and screen) and sets it up for the T1. After that, HelixScreen updates itself from **Settings > Updates** on the screen. |
 
 ### Plugins that depend on each other
 
@@ -87,7 +87,7 @@ HelixScreen doesn't publish a build for the T1 Pro, and its developer has said t
 HelixScreen recognizes the T1 Pro and uses its `flsun_t1` preset for heaters, fans, the filament sensor, the Bed Level button (`BED_LEVEL_1`) and the enclosure light. Some things the CC1 build gets wrong for the T1 Pro, so FLSUN_Updater's hook (`hooks/helixscreen.py`) fixes them:
 
 - **Settings.** The CC1 package ships the CC1's settings. A new install gets the `flsun_t1` preset and the T1 Pro's display and touch settings instead. The touch controller is mounted sideways and reports the wrong range, so its axes are swapped and mapped explicitly (`input.touch_range` in `config/settings.json`). Your settings are kept on every update.
-- **Updates.** HelixScreen's in-app updater runs an installer that doesn't know the T1 Pro, so it is turned off (`HELIX_DISABLE_AUTO_UPDATES=1` in `config/helixscreen.env`). New releases arrive through the update manager.
+- **Updates.** HelixScreen updates itself: **Settings > Updates** on the screen. FLSUN_Updater installs the first release and then stays out of the way, so HelixScreen isn't listed in Mainsail's or Fluidd's update manager. Its installer recognizes the T1 Pro and keeps this setup (tested from 1.1.2 to 1.2.0-alpha.6). Earlier versions of FLSUN_Updater turned the in-app updater off with `HELIX_DISABLE_AUTO_UPDATES=1` in `config/helixscreen.env`; that line is now removed. For alpha builds, turn on beta features (tap **Current Version** in **Help & About** 7 times), then pick the **Dev** channel in **Settings > Updates**.
 - **Settings location.** As with HelixScreen's own installer, your settings live in `~/printer_data/config/helixscreen/`, where Mainsail and Fluidd can edit them. `~/helixscreen/config/` links to them. Older installs are moved there automatically.
 - **Service.** The screen runs in `helixscreen.service`, which is listed in `moonraker.asvc`, so Moonraker (and Mainsail/Fluidd) can stop, start and restart it. Together with the settings location, this lets tools such as the [HelixScreen Layout Editor](https://github.com/DIEHARDave/helixscreen-layout-editor) change the screen without ssh.
 
@@ -154,7 +154,7 @@ flsun_remote_screen: yes
 
 `[updates]` is what the window's Update buttons set. With `no`, the plugin's update manager entry is left out, or commented out with `#` if the plugin's own installer added it. With `yes`, the entry goes back as it was. Moonraker restarts after either change so the update manager sees it.
 
-When the file changes, the printer installs or removes plugins within a few seconds. If a print is running, it waits until the print finishes, because installers restart Klipper or the screen. Progress is logged in **logs/flsun_updater.log**. Plugins that were installed before FLSUN_Updater are detected and start as `yes`. Each `type: web` plugin also gets a section, such as `[helixscreen]`, with its release `channel` (`stable` or `beta`).
+When the file changes, the printer installs or removes plugins within a few seconds. If a print is running, it waits until the print finishes, because installers restart Klipper or the screen. Progress is logged in **logs/flsun_updater.log**. Plugins that were installed before FLSUN_Updater are detected and start as `yes`. Each `type: web` plugin also gets a section, such as `[helixscreen]`, with its release `channel` (`stable` or `beta`). For HelixScreen, the channel only picks the first install; after that it updates itself.
 
 Installed plugins, FLSUN_Updater itself and Mainsail show up in the update manager (**Machine** page in Mainsail, **Settings → Software Updates** in Fluidd), where you update them as usual. When FLSUN_Updater updates and the list has new plugins, they're added to `flsun_plugins.cfg` set to `no`.
 

@@ -14,6 +14,11 @@ After=moonraker.service
 [Service]
 Type=simple
 Environment=HELIX_FLSUN_UNIT=1
+# The launcher (root) reads config/helixscreen.env, a link into
+# printer_data, only from a folder root owns. HelixScreen's own updater
+# hands the install to pi; this gives that one folder back on every start.
+ExecStartPre=-/bin/chown root:root /home/pi/helixscreen/config
+ExecStartPre=-/bin/chmod go-w /home/pi/helixscreen/config
 ExecStart=/home/pi/qt/out_linux/startboot.sh
 KillMode=control-group
 TimeoutStopSec=15
