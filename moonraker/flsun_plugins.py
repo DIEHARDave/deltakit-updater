@@ -9,6 +9,10 @@
 #    in flsun_plugins.cfg). The same list and switch are endpoints for
 #    screens (helix-plugin-manager): GET /server/flsun_plugins/list and
 #    POST /server/flsun_plugins/set; they never switch the screen itself.
+#    GET /server/flsun_plugins/github fetches a GitHub API or raw file for
+#    the screen: the T1's HelixScreen build aborts when a plugin asks for a
+#    host name itself (getaddrinfo in a static binary), so
+#    helix-plugin-manager installs and updates screen plugins through this.
 #
 # 2. Release updates. Takes over the [update_manager <name>] type: web
 # sections named in web_clients, and fixes what FLSun's older Moonraker gets
@@ -34,6 +38,7 @@
 
 from __future__ import annotations
 import asyncio
+import base64
 import json
 import logging
 import pathlib
@@ -67,6 +72,10 @@ SCREEN_PROTECTED = ("helixscreen", "flsun_updater")
 # Listed, but the screen can't turn itself off: the endpoint refuses to
 # set these to no.
 SCREEN_SELF = ("helix-plugin-manager",)
+# What the github endpoint fetches for the screen, and at most how much.
+GITHUB_PREFIXES = ("https://api.github.com/repos/",
+                   "https://raw.githubusercontent.com/")
+GITHUB_MAX_BYTES = 2 * 1024 * 1024
 CHOICE_RE = re.compile(r"^([A-Za-z0-9_-]+)\s*[:=]\s*(\S+)")
 ON_WORDS = ("yes", "true", "on", "1")
 APPLY_SERVICE = "flsun_updater_web"
@@ -332,6 +341,8 @@ class FlsunPlugins:
                                 self._ep_list)
         self._register_endpoint("/server/flsun_plugins/set", "POST",
                                 self._ep_set)
+        self._register_endpoint("/server/flsun_plugins/github", "GET",
+                                self._ep_github)
         self.server.register_event_handler(
             "update_manager:update_response", self._on_update_response)
         self._console_run = False
@@ -716,6 +727,25 @@ class FlsunPlugins:
         self._respond(msg)
         return {"name": name, "enabled": enabled, "changed": changed,
                 "message": msg}
+
+    async def _ep_github(self, web_request: Any) -> Dict[str, Any]:
+        url = web_request.get_str("url")
+        accept = web_request.get_str("accept", "application/vnd.github+json")
+        if not url.startswith(GITHUB_PREFIXES) or ".." in url:
+            raise self.server.error("only GitHub API and raw file URLs", 403)
+        client = self.server.lookup_component("http_client")
+        resp = await client.request(
+            "GET", url, headers={"Accept": accept}, connect_timeout=10.,
+            request_timeout=30., attempts=2, retry_pause_time=1.,
+            send_etag=False, send_if_modified_since=False)
+        status = resp.status_code
+        if status == 0 or (resp.has_error() and status < 400):
+            raise self.server.error(f"GitHub: {resp.error}", 502)
+        body = resp.content if status == 200 else b""
+        if len(body) > GITHUB_MAX_BYTES:
+            raise self.server.error("too big", 413)
+        return {"status": status,
+                "body": base64.b64encode(body).decode("ascii")}
 
     # ------------------------------------------------------- PLUGINS menu
     #
