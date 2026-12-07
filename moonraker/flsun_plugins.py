@@ -744,8 +744,13 @@ class FlsunPlugins:
         body = resp.content if status == 200 else b""
         if len(body) > GITHUB_MAX_BYTES:
             raise self.server.error("too big", 413)
-        return {"status": status,
-                "body": base64.b64encode(body).decode("ascii")}
+        # Text as is (the screen's Lua would take too long to decode a
+        # big file); anything else, such as an icon, as base64.
+        try:
+            return {"status": status, "text": body.decode("utf-8")}
+        except UnicodeDecodeError:
+            return {"status": status,
+                    "body": base64.b64encode(body).decode("ascii")}
 
     # ------------------------------------------------------- PLUGINS menu
     #
