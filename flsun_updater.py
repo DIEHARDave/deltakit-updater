@@ -52,7 +52,11 @@ HOME = USER_PW.pw_dir
 DATA_DIR = os.path.join(HOME, "printer_data")
 CONFIG_DIR = os.path.join(DATA_DIR, "config")
 MOONRAKER_CONF = os.path.join(CONFIG_DIR, "moonraker.conf")
-SELECTION = os.path.join(CONFIG_DIR, "flsun_plugins.cfg")
+# The plugin choices. DeltaKit's name for the file is deltakit_plugins.cfg;
+# until a printer has one, flsun_plugins.cfg is read and written (see
+# selection_file).
+SELECTION_OLD = os.path.join(CONFIG_DIR, "flsun_plugins.cfg")
+SELECTION_NEW = os.path.join(CONFIG_DIR, "deltakit_plugins.cfg")
 GENERATED = os.path.join(CONFIG_DIR, "flsun_updater_plugins.conf")
 ASVC = os.path.join(DATA_DIR, "moonraker.asvc")
 STATE = os.path.join(DATA_DIR, "flsun_updater_state.json")
@@ -115,6 +119,11 @@ MOONRAKER = "http://127.0.0.1:7125"
 CLOCK_VALID_AFTER = 1790000000  # 2026-09-21
 # Plugin names (as in Kiln OS and Zmod, hyphens allowed: diehard-pushraker)
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+# The Updater's own names, old and new; the registry never lists it.
+SELF_NAMES = ("flsun_updater", "deltakit-updater")
+# Registry options only the Updater reads: deltakit_<option>, or the older
+# flsun_<option>. Neither reaches Moonraker.
+OPTION_PREFIXES = ("deltakit_", "flsun_")
 # Backup names on a USB stick (restore_backup)
 BACKUP_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -495,7 +504,7 @@ def fix_refresh_times():
 def ensure_units():
     """Installs FLSUN_Updater's systemd units from the repo, so that an
     update from the update manager also brings new or changed units."""
-    changed = False
+    changed, paths = False, []
     for unit, dst in UNITS:
         src = os.path.join(REPO_DIR, "system", unit)
         with open(src) as f:
@@ -511,8 +520,13 @@ def ensure_units():
         os.chmod(dst, 0o644)
         log("Installed " + dst)
         changed = True
+        if unit.endswith(".path"):
+            paths.append(unit)
     if changed:
         subprocess.call(["systemctl", "daemon-reload"])
+    for unit in paths:
+        # A path unit watches what it was started with until restarted.
+        subprocess.call(["systemctl", "restart", unit])
 
 
 def ensure_component():
@@ -542,6 +556,19 @@ def expand(path):
     return path
 
 
+def selection_file():
+    """deltakit_plugins.cfg once it exists, else flsun_plugins.cfg."""
+    return SELECTION_NEW if os.path.exists(SELECTION_NEW) else SELECTION_OLD
+
+
+def opt(o, key, default=None):
+    """Registry option deltakit_<key>, or flsun_<key>."""
+    for prefix in OPTION_PREFIXES:
+        if prefix + key in o:
+            return o[prefix + key]
+    return default
+
+
 def plugin_url(p):
     if p["kind"] == "web":
         return "https://github.com/%s (releases)" % p["repo"]
@@ -550,7 +577,8 @@ def plugin_url(p):
 
 def load_registry():
     """Reads extra_plugins.moonraker.conf: Moonraker [update_manager]
-    sections, plus flsun_* options that only FLSUN_Updater reads."""
+    sections, plus deltakit_* (or flsun_*) options that only the Updater
+    reads."""
     parser = configparser.ConfigParser(interpolation=None)
     parser.optionxform = str
     with open(REGISTRY) as f:
@@ -561,7 +589,11 @@ def load_registry():
         o = dict(parser.items(section))
         name = m.group(1) if m else ""
         path = os.path.realpath(expand(o.get("path", "")))
-        hook = o.get("flsun_hook")
+        hook = opt(o, "hook")
+        former_names = opt(o, "former_name", "").split()
+        # Not realpath: once moved, the old path is a link to the new one.
+        former_paths = [os.path.normpath(expand(f))
+                        for f in opt(o, "former_path", "").split()]
         kind = {"git_repo": "git", "web": "web"}.get(o.get("type"))
         if kind == "git":
             repo, ok = o.get("origin", ""), bool(o.get("origin"))
@@ -570,9 +602,13 @@ def load_registry():
             ok = (bool(GITHUB_REPO_RE.match(repo))
                   and bool(o.get("asset_name"))
                   and o.get("channel", "stable") in ("stable", "beta"))
-        if (not m or not NAME_RE.match(name) or name == "flsun_updater"
+        if (not m or not NAME_RE.match(name) or name in SELF_NAMES
                 or kind is None or not ok or not path.startswith(HOME + "/")
-                or o.get("flsun_owner", USER) not in (USER, "root")
+                or opt(o, "owner", USER) not in (USER, "root")
+                or not all(NAME_RE.match(f) for f in former_names)
+                or not all(f.startswith(HOME + "/") and f != path
+                           and f != os.path.normpath(expand(o.get("path", "")))
+                           for f in former_paths)
                 or (hook and not os.path.isfile(
                     os.path.join(HOOKS_DIR, hook + ".py")))):
             log("Skipping an invalid entry in %s: [%s]"
@@ -581,8 +617,8 @@ def load_registry():
         plugins.append({
             "kind": kind,
             "name": name,
-            "title": o.get("flsun_title", name),
-            "description": o.get("flsun_description", ""),
+            "title": opt(o, "title", name),
+            "description": opt(o, "description", ""),
             "repo": repo,
             "path": o["path"],
             "abspath": path,
@@ -592,26 +628,32 @@ def load_registry():
             "persistent_files": [
                 pf.strip().strip("/") for pf in
                 o.get("persistent_files", "").splitlines() if pf.strip()],
-            "install": o.get("flsun_install", "install.sh"),
-            "uninstall": o.get("flsun_uninstall", "uninstall.sh"),
-            "owner": o.get("flsun_owner", USER),
+            "install": opt(o, "install", "install.sh"),
+            "uninstall": opt(o, "uninstall", "uninstall.sh"),
+            "owner": opt(o, "owner", USER),
             "hook": hook,
             # Listed only where it's installed (or chosen), so it can be
             # turned off there; hidden everywhere else.
-            "retired": o.get("flsun_retired", "").strip().lower() in ("yes", "true", "1"),
+            "retired": opt(o, "retired", "").strip().lower() in ("yes", "true", "1"),
             # A retired plugin's successor: where the old one is on, the
             # next run removes it and installs this one instead.
-            "replaced_by": o.get("flsun_replaced_by", "").strip() or None,
+            "replaced_by": opt(o, "replaced_by", "").strip() or None,
             # Updates itself once installed: the entry is only used to
             # find the first release, never written for Moonraker.
-            "self_updates": o.get("flsun_self_updates", "").strip().lower() in ("yes", "true", "1"),
+            "self_updates": opt(o, "self_updates", "").strip().lower() in ("yes", "true", "1"),
             # Git URLs the repo had before a rename on GitHub: clones still
             # on one of them count as this plugin and are moved to origin.
             "former": [u.strip() for u in
-                       o.get("flsun_former_origin", "").split() if u.strip()],
-            # What Moonraker gets: the section without the flsun_ options.
+                       opt(o, "former_origin", "").split() if u.strip()],
+            # The plugin's names and folders before a rename on the printer:
+            # the next run moves the folder (leaving a link at the old
+            # path) and carries its choice, state and update settings over,
+            # without reinstalling (see fix_renamed_plugins).
+            "former_names": former_names,
+            "former_paths": former_paths,
+            # What Moonraker gets: the section without the Updater's options.
             "moonraker": [(k, v) for k, v in parser.items(section)
-                          if not k.startswith("flsun_")],
+                          if not k.startswith(OPTION_PREFIXES)],
         })
     return plugins
 
@@ -724,10 +766,11 @@ def is_installed(p, state):
 def read_selection():
     """Returns ({name: bool}, {name: channel}), or (None, {}) if the file
     doesn't exist yet. Raises configparser.Error if it can't be read."""
-    if not os.path.exists(SELECTION):
+    selection = selection_file()
+    if not os.path.exists(selection):
         return None, {}
     parser = configparser.ConfigParser(interpolation=None)
-    parser.read(SELECTION)
+    parser.read(selection)
     choices, channels = {}, {}
     if parser.has_section("plugins"):
         for name in parser.options("plugins"):
@@ -735,23 +778,24 @@ def read_selection():
                 choices[name] = parser.getboolean("plugins", name)
             except ValueError:
                 log("%s: '%s' is not yes or no; leaving it as it is"
-                    % (os.path.basename(SELECTION), name))
+                    % (os.path.basename(selection), name))
     for section in parser.sections():
         value = parser.get(section, "channel", fallback="").strip().lower()
         if value in ("stable", "beta"):
             channels[section] = value
         elif value:
             log("%s: [%s] channel must be stable or beta"
-                % (os.path.basename(SELECTION), section))
+                % (os.path.basename(selection), section))
     return choices, channels
 
 
 def read_updates_off():
-    """The plugins set to no in flsun_plugins.cfg's [updates] section: the
+    """The plugins set to no in the choices file's [updates] section: the
     update manager doesn't list them."""
+    selection = selection_file()
     parser = configparser.ConfigParser(interpolation=None)
     try:
-        parser.read(SELECTION)
+        parser.read(selection)
     except configparser.Error:
         return set()
     off = set()
@@ -762,7 +806,7 @@ def read_updates_off():
                     off.add(name)
             except ValueError:
                 log("%s: [updates] '%s' is not yes or no; updates stay on"
-                    % (os.path.basename(SELECTION), name))
+                    % (os.path.basename(selection), name))
     return off
 
 
@@ -772,15 +816,16 @@ WEB_UIS = ("mainsail", "fluidd")
 def read_web_port80():
     """The web interface flsun_plugins.cfg's [web] section puts on port 80
     (mainsail or fluidd); the other one is on port 81."""
+    selection = selection_file()
     parser = configparser.ConfigParser(interpolation=None)
     try:
-        parser.read(SELECTION)
+        parser.read(selection)
     except configparser.Error:
         return WEB_UIS[0]
     value = parser.get("web", "port_80", fallback="").strip().lower()
     if value and value not in WEB_UIS:
         log("%s: [web] port_80 must be mainsail or fluidd; using mainsail"
-            % os.path.basename(SELECTION))
+            % os.path.basename(selection))
     return value if value in WEB_UIS else WEB_UIS[0]
 
 
@@ -829,7 +874,7 @@ def write_selection(plugins, choices, channels, updates_off=(),
                 "channel: %s" % channels[p["name"]],
                 "",
             ]
-    write_if_changed(SELECTION, "\n".join(lines))
+    write_if_changed(selection_file(), "\n".join(lines))
 
 
 @contextlib.contextmanager
@@ -974,6 +1019,123 @@ def fix_renamed_repos():
         changed = move_clone(path, origin, former) or changed
     if changed:
         # Moonraker read the old remotes and entries at its start.
+        restart_service("moonraker")
+
+
+# ---------------------------------------------- plugins renamed on the printer
+#
+# A registry entry can list the plugin's names and folders from before a
+# rename (deltakit_former_name, deltakit_former_path). Each run moves what
+# is still under an old name, without reinstalling anything:
+#   - the folder is renamed, and a link is left at the old path, so
+#     services, includes and scripts that name the old path keep working,
+#   - the state file's entry is carried over,
+#   - update manager entries that installers copied into the config folder
+#     get the new name and path (one that is a link into the plugin's repo
+#     changes when the plugin updates),
+#   - choices, [updates] and channels under the old name are read as the
+#     new name, and the choices file is written with the new one
+#     (sync_plugins, apply_recovery).
+
+def former_name_map(plugins):
+    """{old name: new name} for the plugins renamed on the printer."""
+    return {old: p["name"] for p in plugins for old in p["former_names"]}
+
+
+def rename_keys(values, renamed):
+    """values with old names replaced by new ones; a value already under the
+    new name wins."""
+    out = dict(values)
+    for old, new in renamed.items():
+        if old in out:
+            value = out.pop(old)
+            out.setdefault(new, value)
+    return out
+
+
+def move_folder(old, new):
+    """Renames old to new and leaves a link at old. Returns True if it
+    moved."""
+    if os.path.islink(old) or not os.path.isdir(old):
+        return False
+    if os.path.lexists(new):
+        log("%s and %s both exist; move one of them out of the way"
+            % (old, new))
+        return False
+    os.rename(old, new)
+    os.symlink(new, old)
+    os.lchown(old, USER_PW.pw_uid, USER_PW.pw_gid)
+    log("%s moved to %s (a link is left at the old path)" % (old, new))
+    return True
+
+
+def rename_copied_entry(old, p):
+    """Renames [update_manager old] to the plugin's name, with its path:,
+    in config files that aren't links into a repo. Returns True if a file
+    changed."""
+    changed = False
+    headers = (update_header_re(old), update_header_re(old, True))
+    taken = (update_header_re(p["name"]), update_header_re(p["name"], True))
+    for path in sorted(glob.glob(os.path.join(CONFIG_DIR, "*.conf"))):
+        if path == GENERATED or os.path.islink(path):
+            continue
+        try:
+            with open(path, errors="replace") as f:
+                lines = f.read().split("\n")
+        except OSError:
+            continue
+        if any(h.match(l) for l in lines for h in taken):
+            continue  # already has the new name; leave the old one be
+        inside, dirty = False, False
+        for i, line in enumerate(lines):
+            if any(h.match(line) for h in headers):
+                lines[i] = line.replace(old, p["name"], 1)
+                inside, dirty = True, True
+                continue
+            if re.match(r"^#?\[", line):
+                inside = False
+            m = re.match(r"^(#?\s*path\s*[:=]\s*)(\S+)\s*$", line) if inside else None
+            if m and os.path.normpath(expand(m.group(2))) in p["former_paths"]:
+                lines[i] = m.group(1) + p["path"]
+        if dirty:
+            shutil.copy2(path, path + ".flsun_updater.bak")
+            with open(path, "w") as f:
+                f.write("\n".join(lines))
+            give_to_user(path)
+            log("%s: [update_manager %s] is now [update_manager %s]"
+                % (os.path.basename(path), old, p["name"]))
+            changed = True
+    return changed
+
+
+def fix_renamed_plugins():
+    plugins = [p for p in load_registry()
+               if p["former_names"] or p["former_paths"]]
+    if not plugins:
+        return
+    if print_state() in ("printing", "paused"):
+        log("A print is running; renamed plugins move after it")
+        return
+    state = load_state()
+    state_changed = restart = False
+    for p in plugins:
+        for old in p["former_paths"]:
+            if move_folder(old, p["abspath"]):
+                restart = True
+                if p["kind"] == "web":
+                    # The previous release, kept for a rollback.
+                    move_folder(old + ".old", p["abspath"] + ".old")
+        for old in p["former_names"]:
+            if old in state["installed"]:
+                value = state["installed"].pop(old)
+                state["installed"].setdefault(p["name"], value)
+                state_changed = True
+                log("%s is now %s" % (old, p["name"]))
+            restart = rename_copied_entry(old, p) or restart
+    if state_changed:
+        save_state(state)
+    if restart:
+        # Moonraker read the old paths and entries at its start.
         restart_service("moonraker")
 
 
@@ -1224,12 +1386,18 @@ def write_update_entries(plugins, state, channels, updates_off=()):
     for p in plugins:
         if not is_installed(p, state):
             continue
-        own = own_update_file(p["name"])
+        own_name, own = p["name"], own_update_file(p["name"])
+        for old in p["former_names"]:
+            if own:
+                break
+            # A plugin's own entry, linked from its repo, keeps the old
+            # name until the plugin updates.
+            own_name, own = old, own_update_file(old)
         if own:
-            # e.g. our FLSUN_ plugins' installers add their own entry;
+            # e.g. our DeltaKit plugins' installers add their own entry;
             # updates: no comments it out there.
             own_changed = set_own_entry(
-                own, p["name"], p["name"] not in updates_off) or own_changed
+                own, own_name, p["name"] not in updates_off) or own_changed
             continue
         if p["name"] in updates_off or p["self_updates"]:
             continue
@@ -1358,8 +1526,12 @@ def sync_plugins():
         selection, chosen_channels = read_selection()
     except configparser.Error as e:
         log("Can't read %s, so no plugins were changed: %s"
-            % (os.path.basename(SELECTION), e))
+            % (os.path.basename(selection_file()), e))
         return
+    renamed = former_name_map(plugins)
+    if selection is not None:
+        selection = rename_keys(selection, renamed)
+    chosen_channels = rename_keys(chosen_channels, renamed)
     installed = {p["name"]: is_installed(p, state) for p in plugins}
     retired = set(p["name"] for p in plugins if p["retired"])
     plugins = [p for p in plugins if p["name"] not in retired
@@ -1372,7 +1544,7 @@ def sync_plugins():
             channels[p["name"]] = chosen_channels.get(p["name"], p["channel"])
     for name in sorted(set(selection or {}) - set(choices) - retired):
         log("%s: '%s' is not in the plugin list; ignored"
-            % (os.path.basename(SELECTION), name))
+            % (os.path.basename(selection_file()), name))
     # Moved plugins: the old one goes, its successor comes in its place. The
     # successor's installer runs even if it is already there, since the old
     # uninstaller may remove files they share; the registry lists the old
@@ -1387,7 +1559,7 @@ def sync_plugins():
             if installed[p["name"]]:
                 reinstall.add(new)
     apply_recovery(plugins, choices)
-    updates_off = read_updates_off()
+    updates_off = set(renamed.get(n, n) for n in read_updates_off())
     write_selection(plugins, choices, channels, updates_off,
                     read_web_port80())
 
@@ -1402,7 +1574,7 @@ def sync_plugins():
             else:
                 remove_plugin(p, state)
     else:
-        log("Plugins match flsun_plugins.cfg")
+        log("Plugins match %s" % os.path.basename(selection_file()))
     # A FLSun firmware update can undo a hook's changes, e.g. the screen's
     # boot script.
     for p in plugins:
@@ -1462,6 +1634,7 @@ def apply_recovery(plugins, choices):
     no. It only turns plugins off: installing needs a network, which the
     printer may not have."""
     known = {p["name"] for p in plugins}
+    renamed = former_name_map(plugins)
     for path in _recovery:
         log("Recovery file found: " + path)
         parser = configparser.ConfigParser(interpolation=None)
@@ -1492,6 +1665,7 @@ def apply_recovery(plugins, choices):
                 log("  '%s: yes' ignored; a recovery file only turns "
                     "plugins off" % name)
                 continue
+            name = renamed.get(name, name)
             names = sorted(known) if name == "all" else [name]
             if name != "all" and name not in known:
                 log("  '%s' is not in the plugin list; ignored" % name)
@@ -1704,7 +1878,8 @@ def cmd_run(_args):
             log("apply_restore failed:\n%s" % traceback.format_exc())
     for step in (fix_hosts, fix_failed_units, fix_certificates, check_git,
                  ensure_units, fix_web_clients, fix_nginx_logs, fix_old_logs,
-                 fix_config_backups, fix_renamed_repos, sync_plugins,
+                 fix_config_backups, fix_renamed_plugins, fix_renamed_repos,
+                 sync_plugins,
                  fix_refresh_times):
         try:
             step()

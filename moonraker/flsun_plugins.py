@@ -7,12 +7,16 @@
 #    PLUGINS opens a Mainsail/Fluidd window, like Z-Mod's, to do the same
 #    from buttons and to turn each plugin's updates on or off ([updates]
 #    in flsun_plugins.cfg). The same list and switch are endpoints for
-#    screens (helix-plugin-manager): GET /server/flsun_plugins/list and
-#    POST /server/flsun_plugins/set; they never switch the screen itself.
-#    GET /server/flsun_plugins/github fetches a GitHub API or raw file for
+#    screens (helix-plugin-manager): GET /server/deltakit/list and
+#    POST /server/deltakit/set; they never switch the screen itself.
+#    GET /server/deltakit/github fetches a GitHub API or raw file for
 #    the screen: the T1's HelixScreen build aborts when a plugin asks for a
 #    host name itself (getaddrinfo in a static binary), so
 #    helix-plugin-manager installs and updates screen plugins through this.
+#    The endpoints also answer under their older /server/flsun_plugins/
+#    paths, and each remote method under a deltakit_ name too, for the
+#    rename to DeltaKit. Plugins renamed on the printer are switched by
+#    their old names too (deltakit_former_name in the registry).
 #
 # 2. Release updates. Takes over the [update_manager <name>] type: web
 # sections named in web_clients, and fixes what FLSun's older Moonraker gets
@@ -60,7 +64,10 @@ if TYPE_CHECKING:
     from ..confighelper import ConfigHelper
 
 STAGING = pathlib.Path("~/printer_data/flsun_updater").expanduser()
-SELECTION = pathlib.Path("~/printer_data/config/flsun_plugins.cfg").expanduser()
+# The plugin choices: deltakit_plugins.cfg once it exists, else
+# flsun_plugins.cfg (flsun_updater.py's selection_file).
+SELECTION_OLD = pathlib.Path("~/printer_data/config/flsun_plugins.cfg").expanduser()
+SELECTION_NEW = pathlib.Path("~/printer_data/config/deltakit_plugins.cfg").expanduser()
 STATE = pathlib.Path("~/printer_data/flsun_updater_state.json").expanduser()
 # This file is a symlink into the FLSUN_Updater repo; the registry is there.
 REGISTRY = (pathlib.Path(__file__).resolve().parent.parent
@@ -68,7 +75,7 @@ REGISTRY = (pathlib.Path(__file__).resolve().parent.parent
 # The screen endpoints never list or switch these: turning them off from
 # the screen would take the screen, or FLSUN_Updater itself, away. PLUGINS
 # and ENABLE_PLUGIN still can switch HelixScreen.
-SCREEN_PROTECTED = ("helixscreen", "flsun_updater")
+SCREEN_PROTECTED = ("helixscreen", "flsun_updater", "deltakit-updater")
 # Listed, but the screen can't turn itself off: the endpoint refuses to
 # set these to no.
 SCREEN_SELF = ("helix-plugin-manager",)
@@ -86,7 +93,7 @@ APPLY_TIMEOUT = 15 * 60
 # full update. flsun_updater goes just before them: its service run can
 # restart Moonraker when the update manager entries change.
 SKIP_ALL = ("system",)
-LAST = ("flsun_updater", "klipper", "moonraker")
+LAST = ("flsun_updater", "deltakit-updater", "klipper", "moonraker")
 # Moonraker's full update stops at the first repo it can't update; these
 # are left out with a reason instead.
 UPDATE_PROBLEMS = (
@@ -97,6 +104,32 @@ UPDATE_PROBLEMS = (
     ("channel_invalid", True, "configured channel is invalid"),
 )
 DOWNLOAD_RE = re.compile(r"^Downloading .*\[\d+%\]$")
+# Endpoint paths: the DeltaKit one first, then the older one.
+ENDPOINT_PREFIXES = ("/server/deltakit/", "/server/flsun_plugins/")
+
+
+def selection() -> pathlib.Path:
+    return SELECTION_NEW if SELECTION_NEW.exists() else SELECTION_OLD
+
+
+def former_names() -> Dict[str, str]:
+    """{old name: name} for plugins renamed on the printer, from the
+    registry's deltakit_former_name options."""
+    out: Dict[str, str] = {}
+    try:
+        import configparser
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read_string(REGISTRY.read_text())
+        for section in parser.sections():
+            m = re.match(r"update_manager\s+(\S+)$", section)
+            if not m:
+                continue
+            for old in parser.get(section, "deltakit_former_name",
+                                  fallback="").split():
+                out[old.lower()] = m.group(1).lower()
+    except Exception as e:
+        logging.info(f"flsun_plugins: reading the registry: {e}")
+    return out
 
 
 def has_update(info: Dict[str, Any]) -> bool:
@@ -322,27 +355,25 @@ class FlsunWebDeploy(WebBase):
 class FlsunPlugins:
     def __init__(self, config: ConfigHelper) -> None:
         self.server = config.get_server()
-        self.server.register_remote_method(
-            "flsun_plugin_set", self._remote_set)
-        self.server.register_remote_method(
-            "flsun_plugin_list", self._remote_list)
         self._pending: Dict[Tuple[str, str], bool] = {}
+        # Each under its flsun_ name (the macros now) and its deltakit_ one.
         for method, func in (
-                ("flsun_plugin_menu", self._remote_menu),
-                ("flsun_plugin_menu_toggle", self._remote_menu_toggle),
-                ("flsun_plugin_menu_updates", self._remote_menu_updates),
-                ("flsun_plugin_menu_save", self._remote_menu_save),
-                ("flsun_plugin_menu_close", self._remote_menu_close)):
-            self.server.register_remote_method(method, func)
-        self.server.register_remote_method(
-            "flsun_update_all", self._remote_update_all)
-        self.server.register_remote_method("flsun_web", self._remote_web)
-        self._register_endpoint("/server/flsun_plugins/list", "GET",
-                                self._ep_list)
-        self._register_endpoint("/server/flsun_plugins/set", "POST",
-                                self._ep_set)
-        self._register_endpoint("/server/flsun_plugins/github", "GET",
-                                self._ep_github)
+                ("plugin_set", self._remote_set),
+                ("plugin_list", self._remote_list),
+                ("plugin_menu", self._remote_menu),
+                ("plugin_menu_toggle", self._remote_menu_toggle),
+                ("plugin_menu_updates", self._remote_menu_updates),
+                ("plugin_menu_save", self._remote_menu_save),
+                ("plugin_menu_close", self._remote_menu_close),
+                ("update_all", self._remote_update_all),
+                ("web", self._remote_web)):
+            for prefix in ("flsun_", "deltakit_"):
+                self.server.register_remote_method(prefix + method, func)
+        for prefix in ENDPOINT_PREFIXES:
+            self._register_endpoint(prefix + "list", "GET", self._ep_list)
+            self._register_endpoint(prefix + "set", "POST", self._ep_set)
+            self._register_endpoint(prefix + "github", "GET",
+                                    self._ep_github)
         self.server.register_event_handler(
             "update_manager:update_response", self._on_update_response)
         self._console_run = False
@@ -591,7 +622,7 @@ class FlsunPlugins:
 
     def _read_choices(self) -> Tuple[List[str], Dict[str, int]]:
         """The file's lines, and the line index of each plugin's choice."""
-        lines = SELECTION.read_text().splitlines() if SELECTION.exists() else []
+        lines = selection().read_text().splitlines() if selection().exists() else []
         found: Dict[str, int] = {}
         in_plugins = False
         for i, line in enumerate(lines):
@@ -611,6 +642,9 @@ class FlsunPlugins:
             raise ValueError("DeltaKit Updater is still setting up; try again "
                              "in a minute")
         if name not in found:
+            # A plugin renamed on the printer, by its old name.
+            name = former_names().get(name, name)
+        if name not in found:
             raise ValueError(f"No plugin named '{name}'. LIST_PLUGINS shows "
                              "the plugins.")
         i = found[name]
@@ -620,7 +654,7 @@ class FlsunPlugins:
             return False, f"{name} is already set to {wanted}"
         lines[i] = f"{name}: {wanted}"
         # Saving the file starts flsun_updater.service (flsun_updater.path).
-        SELECTION.write_text("\n".join(lines) + "\n")
+        selection().write_text("\n".join(lines) + "\n")
         action = "Installing" if enabled else "Removing"
         return True, (f"{action} {name}. It happens after any running "
                       "print finishes; progress is in "
@@ -677,7 +711,7 @@ class FlsunPlugins:
     def _descriptions(self) -> Dict[str, str]:
         """name: description, from the "# Title: description" line two
         lines above each choice in flsun_plugins.cfg."""
-        lines = SELECTION.read_text().splitlines() if SELECTION.exists() else []
+        lines = selection().read_text().splitlines() if selection().exists() else []
         found: Dict[str, str] = {}
         in_plugins = False
         for i, line in enumerate(lines):
@@ -711,6 +745,7 @@ class FlsunPlugins:
 
     async def _ep_set(self, web_request: Any) -> Dict[str, Any]:
         name = web_request.get_str("name").strip().lower()
+        name = former_names().get(name, name)
         enabled = web_request.get_boolean("enabled")
         if name in SCREEN_PROTECTED:
             raise self.server.error(
@@ -767,7 +802,7 @@ class FlsunPlugins:
                                    f"// action:{line}")
 
     def _menu_rows(self) -> List[Dict[str, Any]]:
-        lines = SELECTION.read_text().splitlines() if SELECTION.exists() else []
+        lines = selection().read_text().splitlines() if selection().exists() else []
         rows: List[Dict[str, Any]] = []
         updates: Dict[str, bool] = {}
         section = ""
@@ -867,7 +902,7 @@ class FlsunPlugins:
         if not pending:
             self._respond("Plugins: nothing changed")
             return
-        lines = SELECTION.read_text().splitlines() if SELECTION.exists() else []
+        lines = selection().read_text().splitlines() if selection().exists() else []
         if not lines:
             self._respond("DeltaKit Updater is still setting up; try again "
                           "in a minute")
@@ -903,7 +938,7 @@ class FlsunPlugins:
                 updates_at = len(lines) - 1
             lines[updates_at + 1:updates_at + 1] = added
         # Saving the file starts flsun_updater.service (flsun_updater.path).
-        SELECTION.write_text("\n".join(lines) + "\n")
+        selection().write_text("\n".join(lines) + "\n")
         self._respond("Plugins: " + ", ".join(done) + ". It happens after "
                       "any running print; progress is in "
                       "logs/flsun_updater.log, and Moonraker restarts if "
@@ -925,7 +960,7 @@ class FlsunPlugins:
             self._respond("WEB needs Fluidd: ENABLE_PLUGIN NAME=fluidd "
                           "installs it on port 81")
             return
-        lines = SELECTION.read_text().splitlines() if SELECTION.exists() else []
+        lines = selection().read_text().splitlines() if selection().exists() else []
         section, at, end = None, None, None
         for i, line in enumerate(lines):
             if line.startswith("["):
@@ -974,7 +1009,7 @@ class FlsunPlugins:
         else:
             lines += ["", "[web]", entry]
         # Saving the file starts flsun_updater.service (flsun_updater.path).
-        SELECTION.write_text("\n".join(lines) + "\n")
+        selection().write_text("\n".join(lines) + "\n")
         self._respond(f"{new} moves to port 80 (http://<printer-ip>), "
                       f"{old} to port 81, in a few seconds. Then reload "
                       "with Ctrl+F5 (Mac: Cmd+Shift+R).")

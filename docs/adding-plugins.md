@@ -62,7 +62,7 @@ An existing install whose `release_info.json` names the same repo is adopted rat
 
 ### DeltaKit Updater's options
 
-Options starting with `flsun_` are read by DeltaKit Updater and never reach Moonraker.
+Options starting with `deltakit_` or `flsun_` are read by DeltaKit Updater and never reach Moonraker. Each one can be written either way: `deltakit_title` or `flsun_title`. New entries should use `deltakit_`.
 
 | Option | Meaning |
 | --- | --- |
@@ -72,6 +72,9 @@ Options starting with `flsun_` are read by DeltaKit Updater and never reach Moon
 | `flsun_install`, `flsun_uninstall` | `git_repo`: other script names, or `none`. Default `install.sh` and `uninstall.sh`, run when present. |
 | `flsun_owner` | `web`: `pi` (default) or `root`, the owner of the unpacked files. |
 | `flsun_hook` | `web`: a module in [hooks/](../hooks) that does the rest of the setup. It can define `post_extract(spec, old_root, new_root, log)`, called with the new release unpacked beside the old one (`old_root` may not exist on a first install); `after_install(spec, log)`, called after an install, update or rollback; `at_boot(spec, log)`, called on every run while installed; and `before_remove(spec, log)`. They run as root. |
+| `flsun_former_origin` | `git_repo`: the URL(s) the repo had before it was renamed on GitHub. Clones still on one count as this plugin, and each run points them at `origin`. |
+| `deltakit_former_name` | The plugin's name(s) before it was renamed on the printer. Choices, `[updates]` settings and channels under an old name carry over to the new one, and `ENABLE_PLUGIN`/`DISABLE_PLUGIN` accept the old name. |
+| `deltakit_former_path` | The plugin's folder(s) before the rename. The next run, while no print is running, renames the folder to `path`, leaves a link at the old path, and renames update manager entries that the plugin's installer copied into the config folder. Nothing is reinstalled. |
 
 ## Before you list it
 

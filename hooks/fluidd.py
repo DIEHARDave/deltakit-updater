@@ -23,7 +23,10 @@ PORTS = (80, 81)
 SITE = "/etc/nginx/sites-available/fluidd"
 ENABLED = "/etc/nginx/sites-enabled/fluidd"
 MAINSAIL_SITE = "/etc/nginx/sites-available/mainsail"
-SELECTION = os.path.expanduser("~pi/printer_data/config/flsun_plugins.cfg")
+# The plugin choices: deltakit_plugins.cfg once it exists, else
+# flsun_plugins.cfg.
+SELECTION_OLD = os.path.expanduser("~pi/printer_data/config/flsun_plugins.cfg")
+SELECTION_NEW = os.path.expanduser("~pi/printer_data/config/deltakit_plugins.cfg")
 LISTEN_RE = re.compile(r"^(\s*listen\s+(?:\[::\]:)?)(80|81)\b", re.M)
 MARKER = "Written by FLSUN_Updater's fluidd hook"
 THEME_REPO = os.path.expanduser("~pi/FLSUN_theme")
@@ -31,10 +34,11 @@ THEME_LINK = os.path.expanduser("~pi/printer_data/config/.fluidd-theme")
 
 
 def _fluidd_first():
-    """True if flsun_plugins.cfg puts Fluidd on port 80."""
+    """True if the plugin choices put Fluidd on port 80."""
+    selection = SELECTION_NEW if os.path.exists(SELECTION_NEW) else SELECTION_OLD
     parser = configparser.ConfigParser(interpolation=None)
     try:
-        parser.read(SELECTION)
+        parser.read(selection)
     except configparser.Error:
         return False
     return parser.get("web", "port_80", fallback="").strip().lower() == "fluidd"
