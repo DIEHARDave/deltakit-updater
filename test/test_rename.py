@@ -278,6 +278,49 @@ class OwnEntry(Base):
         self.assertNotIn("deltakit-foo", self.read(fu.GENERATED))
 
 
+class ComponentReload(Base):
+    def test_moonraker_started_from_proc(self):
+        res = mock.Mock(stdout="%d\n" % os.getpid())
+        with mock.patch.object(fu.subprocess, "run", return_value=res):
+            started = fu.moonraker_started()
+        # This test's own process: started before now, not long ago.
+        self.assertLess(started, fu.time.time() + 1)
+        self.assertGreater(started, fu.time.time() - 600)
+
+    def test_not_running(self):
+        res = mock.Mock(stdout="0\n")
+        with mock.patch.object(fu.subprocess, "run", return_value=res):
+            self.assertIsNone(fu.moonraker_started())
+            self.assertFalse(fu.component_outdated())
+
+    def test_outdated(self):
+        mtime = os.path.getmtime(fu.COMPONENT_SRC)
+        with mock.patch.object(fu, "moonraker_started", return_value=mtime - 60):
+            self.assertTrue(fu.component_outdated())
+        with mock.patch.object(fu, "moonraker_started", return_value=mtime + 60):
+            self.assertFalse(fu.component_outdated())
+
+    def sync(self, state):
+        self.write(fu.SELECTION_OLD, "[plugins]\n")
+        names = ("install_plugin", "remove_plugin", "wait_moonraker",
+                 "wait_until_idle", "ensure_component", "ensure_include",
+                 "ensure_macros", "write_update_entries")
+        with mock.patch.multiple(fu, **{n: mock.DEFAULT for n in names}) as m, \
+                mock.patch.object(fu, "component_outdated", return_value=True):
+            for n in names:
+                m[n].return_value = False
+            fu.print_state.return_value = state
+            fu.sync_plugins()
+
+    def test_restarts_moonraker_when_idle(self):
+        self.sync("standby")
+        fu.restart_service.assert_called_once_with("moonraker")
+
+    def test_waits_during_a_print(self):
+        self.sync("printing")
+        fu.restart_service.assert_not_called()
+
+
 class Component(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()

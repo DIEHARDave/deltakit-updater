@@ -548,6 +548,38 @@ def ensure_component():
     return True
 
 
+def moonraker_started():
+    """When the running Moonraker started (time.time() scale), or None.
+    From the process's start in clock ticks after boot, so it's right even
+    if Moonraker started before the clock was set."""
+    try:
+        res = subprocess.run(
+            ["systemctl", "show", "-p", "MainPID", "--value", "moonraker"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            universal_newlines=True)
+        pid = int(res.stdout.strip() or 0)
+        if pid <= 0:
+            return None
+        with open("/proc/%d/stat" % pid) as f:
+            # The fields after the command name: starttime is field 22.
+            start_ticks = int(f.read().rsplit(")", 1)[1].split()[19])
+        with open("/proc/uptime") as f:
+            uptime = float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+    return time.time() - (uptime - start_ticks / os.sysconf("SC_CLK_TCK"))
+
+
+def component_outdated():
+    """True if the component changed after Moonraker started: Moonraker
+    updated the Updater, and the component is a link, so Moonraker still
+    runs the old one."""
+    started = moonraker_started()
+    if started is None:
+        return False
+    return os.path.getmtime(COMPONENT_SRC) > started + 2
+
+
 # ------------------------------------------------------------------ plugins
 
 def expand(path):
@@ -1584,6 +1616,13 @@ def sync_plugins():
 
     restart = write_update_entries(plugins, state, channels, updates_off)
     restart = ensure_component() or restart
+    if not restart and component_outdated():
+        if print_state() in ("printing", "paused"):
+            log("The updated Moonraker component loads at Moonraker's next "
+                "restart")
+        else:
+            log("Moonraker runs the previous Moonraker component")
+            restart = True
     restart = ensure_include() or restart
     if restart:
         restart_service("moonraker")
