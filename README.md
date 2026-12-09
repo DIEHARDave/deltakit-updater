@@ -11,7 +11,7 @@
 
 > **Parts:** the printers, boards, readers and other gear that go with this project are listed at [projects.die-hard.net/gear](https://projects.die-hard.net/gear) (Amazon affiliate links).
 
-Installs, updates and removes plugins for the **FLSun T1 Pro and T1** from Mainsail, Fluidd or a macro, and fixes the parts of FLSun's system image that stop updates from working.
+Installs, updates and removes plugins for the **FLSun T1 Pro and T1** from Mainsail, Fluidd or a macro, and fixes the parts of FLSun's system image that stop updates from working. The **S1 and S1 Pro** are [EXPERIMENTAL](#the-s1-and-s1-pro-experimental).
 
 ## The regular T1 (not Pro): fully supported
 
@@ -24,6 +24,18 @@ Installs, updates and removes plugins for the **FLSun T1 Pro and T1** from Mains
 The T1 and the T1 Pro run the same system image and report the same board (`cat /proc/device-tree/model` gives `Rockchip RV1126 EVB DDR3 V13 Board flsun` on both), so FLSUN_Updater can't tell them apart and doesn't need to.
 
 **If you have a T1, reports are welcome**, especially of a T1 rollback (not tried on real hardware yet), by [opening an issue](https://github.com/DIEHARDave/deltakit-updater/issues/new).
+
+## The S1 and S1 Pro: EXPERIMENTAL
+
+**Nobody has run FLSUN_Updater on an S1 or S1 Pro yet.** The S1s have the T1's Linux board (Rockchip RV1126, Debian 10, Python 3.7, the same `/home/pi` layout), and their mainboards run the T1 Pro's and the regular T1's firmware. Nothing in FLSUN_Updater, FLSUN_moonraker or FLSUN_klipper checks for a T1, so they should install the same way. The S1 config for upstream Klipper is in [FLSUN_klipper](https://github.com/DIEHARDave/deltakit-klipper#flsun-s1-and-s1-pro-experimental) from v0.2.0.
+
+If you try it on an S1:
+
+- **Start with only `flsun_moonraker` and `flsun_klipper`.** Turn on other plugins once those work.
+- **Leave `flsun_macros` off.** FLSUN_Macros was written for the T1. Its `PID_BED` would replace the S1's, which tunes both bed zones. Its `PRINT_START` and `PRINT_END` don't know about the S1's second bed zone.
+- **The other plugins** haven't been checked against the S1. The ones that run only on the Linux board (timelapse, remote screen, theme, Fluidd, diehard-pushraker) should work as on the T1. FLSUN_AFC and HelixScreen haven't been looked at for the S1.
+
+**Please report what you find**, problems or success, by [opening an issue](https://github.com/DIEHARDave/deltakit-updater/issues/new). Include the model (S1 or S1 Pro), FLSun's firmware version, the plugins you turned on and what happened. For Klipper problems, the [FLSUN_klipper issues](https://github.com/DIEHARDave/deltakit-klipper/issues) are the better place, with `~/printer_data/logs/klippy.log`.
 
 ## What it fixes
 
@@ -50,11 +62,11 @@ The plugin list is [extra_plugins.moonraker.conf](extra_plugins.moonraker.conf):
 | `flsun_timelapse` | [FLSUN_Timelapse](https://github.com/DIEHARDave/deltakit-timelapse): timelapse videos in Mainsail with no need for FLSun phone app to retrive videos. |
 | `flsun_remote_screen` | [FLSUN_RemoteScreen](https://github.com/DIEHARDave/deltakit-remotescreen): view and control the touchscreen from a browser at `http://<printer-ip>/screen/` |
 | `flsun_notify` | **Retired**, use `diehard-pushraker`. [FLSUN_notify](https://github.com/DIEHARDave/FLSUN_notify) is archived. It keeps working where it's installed, and it stays listed there so you can turn it off: set `flsun_notify: no` and `diehard-pushraker: yes`. Once removed, it is no longer listed. |
-| `flsun_macros` | [FLSUN_Macros](https://github.com/DIEHARDave/deltakit-macros): `PRINT_START` and `PRINT_END` (heat soak and Z offset per material, a bed mesh per bed temperature, a prime line), pause at layer (`SET_PAUSE_AT_LAYER`), and macros for filament, PID tuning and the chamber light. The Orca profile below needs it. |
+| `flsun_macros` | [FLSUN_Macros](https://github.com/DIEHARDave/deltakit-macros): `PRINT_START` and `PRINT_END` (heat soak and Z offset per material, a bed mesh per bed temperature, a prime line), pause at layer (`SET_PAUSE_AT_LAYER`), and macros for filament, PID tuning and the chamber light. The Orca profile below needs it. T1 only for now: leave it off on the S1s ([why](#the-s1-and-s1-pro-experimental)). |
 | `flsun_theme` | [FLSUN_theme](https://github.com/DIEHARDave/deltakit-theme): FLSun's theme (logo and backgrounds) for Mainsail, and as the FLSUN theme in Fluidd; your previous theme folders are backed up and put back when you disable it |
 | `fluidd` | [Fluidd](https://github.com/fluidd-core/fluidd) at `http://<printer-ip>:81`, beside Mainsail on port 80, from Fluidd's own releases. Both show the same cameras, and FLSUN_RemoteScreen's `/screen/` works in both. The `WEB` macro swaps the two ports; see [Mainsail or Fluidd on port 80](#mainsail-or-fluidd-on-port-80). |
 | `flsun_moonraker` | [FLSUN_moonraker](https://github.com/DIEHARDave/deltakit-moonraker): current upstream Moonraker in place of FLSun's 2023 version, updated from the update manager afterwards. It installs Python 3.13 beside the system's 3.7 and puts back the compiler FLSun removed. The install takes about 10 minutes, and Moonraker is down for the last minute. |
-| `flsun_klipper` | [FLSUN_klipper](https://github.com/DIEHARDave/deltakit-klipper): current upstream Klipper (v0.13 and v0.14) in place of FLSun's 2022 fork, without flashing the mainboard. FLSun's Klipper stays installed beside it, and one command switches between them. Needs `flsun_moonraker` (see below). |
+| `flsun_klipper` | [FLSUN_klipper](https://github.com/DIEHARDave/deltakit-klipper): current upstream Klipper (v0.13 and v0.14) in place of FLSun's 2022 fork, without flashing the mainboard. FLSun's Klipper stays installed beside it, and one command switches between them. Needs `flsun_moonraker` (see below). S1 and S1 Pro: EXPERIMENTAL. |
 | `flsun_pushraker` | **Retired**, use `diehard-pushraker`. [FLSUN_pushraker](https://github.com/DIEHARDave/FLSUN_pushraker) is archived. It keeps working where it's installed, and it stays listed there so you can turn it off (once removed, it is no longer listed): set `flsun_pushraker: no` and `diehard-pushraker: yes` (in one go is fine: the old one is removed first). Your notification settings carry over. |
 | `diehard-pushraker` | [diehard-pushraker](https://github.com/DIEHARDave/diehard-pushraker): push notifications from [pushraker](https://github.com/noon92/pushraker) with a camera snapshot to ntfy, Pushover, Gotify, Telegram, Discord, a webhook or email, for print start, pause, progress, first layer, complete, cancel, faults and more, plus Discord status cards and a daily update notice with update buttons. Set up on its own page at `http://<printer-ip>/notifications/` (also on Fluidd's port 81), with no restart. Needs `flsun_moonraker`. The same plugin runs on Kiln OS and Zmod. |
 | `lanetag-klipper` | [LaneTag for Klipper](https://github.com/DIEHARDave/lanetag-klipper) (formerly `lanetag-nfc` and FLSUN_NFC): NFC/RFID filament tags (Spoolman, OpenPrintTag, OpenSpool, Bambu, Creality, Snapmaker and more) from a USB reader (PN532, ACR122U, ...) or a [LaneTag](https://github.com/DIEHARDave/LaneTag) Wi-Fi reader. Scan a spool and it becomes Moonraker's active Spoolman spool, and its material and color go to lane_data for OrcaSlicer and HelixScreen. Works with FLSun's Klipper and with `flsun_klipper`. |
