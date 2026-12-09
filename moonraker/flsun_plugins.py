@@ -608,7 +608,7 @@ class FlsunPlugins:
         (changed, message); raises ValueError when it can't."""
         lines, found = self._read_choices()
         if not lines:
-            raise ValueError("FLSUN_Updater is still setting up; try again "
+            raise ValueError("DeltaKit Updater is still setting up; try again "
                              "in a minute")
         if name not in found:
             raise ValueError(f"No plugin named '{name}'. LIST_PLUGINS shows "
@@ -794,10 +794,10 @@ class FlsunPlugins:
     def _menu_show(self) -> None:
         rows = self._menu_rows()
         if not rows:
-            self._respond("FLSUN_Updater is still setting up; try again "
+            self._respond("DeltaKit Updater is still setting up; try again "
                           "in a minute")
             return
-        out = ["prompt_begin Plugins (FLSUN_Updater)",
+        out = ["prompt_begin Plugins (DeltaKit Updater)",
                "prompt_text Name: install or remove the plugin. Update: "
                "list it in the update manager or not. Orange: changed; Save "
                "applies it (after any running print)."]
@@ -869,7 +869,7 @@ class FlsunPlugins:
             return
         lines = SELECTION.read_text().splitlines() if SELECTION.exists() else []
         if not lines:
-            self._respond("FLSUN_Updater is still setting up; try again "
+            self._respond("DeltaKit Updater is still setting up; try again "
                           "in a minute")
             return
         found: Dict[Tuple[str, str], int] = {}
