@@ -41,7 +41,8 @@ msg "Removing the Moonraker settings"
 sed -i -e '/^\[include flsun_updater\.conf\]/d' \
     -e '/^\[include flsun_updater_plugins\.conf\]/d' "$MOONRAKER_CONF"
 rm -f "${CONFIG_DIR}/flsun_updater.conf" "${CONFIG_DIR}/flsun_updater_plugins.conf" \
-    "${CONFIG_DIR}/flsun_plugins.cfg" "${HOME}/printer_data/flsun_updater_state.json"
+    "${CONFIG_DIR}/flsun_plugins.cfg" "${CONFIG_DIR}/deltakit_plugins.cfg" \
+    "${HOME}/printer_data/flsun_updater_state.json"
 if [ -f "$ASVC" ]; then
     sed -i "/^${SERVICE}\$/d" "$ASVC"
 fi
@@ -53,5 +54,12 @@ fi
 msg "Restarting Moonraker and Klipper"
 sudo systemctl restart moonraker
 sudo systemctl restart klipper
+
+# The V400: ~/printer_data goes once no DeltaKit part uses it.
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -f "${HOME}/printer_data/.deltakit_legacy_layout" ]; then
+    rm -f "${HOME}/printer_data/logs/flsun_updater.log"
+    bash "${REPO_DIR}/legacy_layout.sh" remove updater
+fi
 
 msg "Done. Delete ~/FLSUN_Updater to finish."

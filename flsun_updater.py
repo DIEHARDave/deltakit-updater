@@ -124,6 +124,14 @@ SELF_NAMES = ("flsun_updater", "deltakit-updater")
 # Registry options only the Updater reads: deltakit_<option>, or the older
 # flsun_<option>. Neither reaches Moonraker.
 OPTION_PREFIXES = ("deltakit_", "flsun_")
+# Models for the registry's deltakit_models option (printer_model()).
+MODELS = ("t1", "s1", "v400")
+# FLSun's printer names: product.ini on the S1s (the T1s have none), and
+# printername.cfg in the V400's old folder layout (~/klipper_config).
+PRODUCT_INI = os.path.join(HOME, "qt", "out_linux", "product.ini")
+PRINTERNAME_CFGS = [os.path.join(CONFIG_DIR, "printername.cfg"),
+                    os.path.join(HOME, "klipper_config", "printer_1",
+                                 "printername.cfg")]
 # Backup names on a USB stick (restore_backup)
 BACKUP_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -588,6 +596,32 @@ def expand(path):
     return path
 
 
+def printer_model():
+    """"v400", "s1" (S1 and S1 Pro) or "t1" (T1 Pro and T1). The V400
+    names itself in printername.cfg ("Flsun-V400"); the S1s in product.ini,
+    which the T1s don't have."""
+    for path in PRINTERNAME_CFGS:
+        try:
+            with open(path, errors="replace") as f:
+                if re.search(r"v400", f.read(), re.I):
+                    return "v400"
+        except OSError:
+            pass
+    try:
+        with open(PRODUCT_INI, errors="replace") as f:
+            m = re.search(r"^\s*ProductType\s*=\s*(\S+)", f.read(), re.M)
+    except OSError:
+        m = None
+    if m and m.group(1).lower().startswith("s1"):
+        return "s1"
+    return "t1"
+
+
+def fits_model(p, model):
+    """A plugin with no deltakit_models fits every model."""
+    return not p["models"] or model in p["models"]
+
+
 def selection_file():
     """deltakit_plugins.cfg once it exists, else flsun_plugins.cfg."""
     return SELECTION_NEW if os.path.exists(SELECTION_NEW) else SELECTION_OLD
@@ -623,6 +657,7 @@ def load_registry():
         path = os.path.realpath(expand(o.get("path", "")))
         hook = opt(o, "hook")
         former_names = opt(o, "former_name", "").split()
+        models = opt(o, "models", "").lower().split()
         # Not realpath: once moved, the old path is a link to the new one.
         former_paths = [os.path.normpath(expand(f))
                         for f in opt(o, "former_path", "").split()]
@@ -638,6 +673,7 @@ def load_registry():
                 or kind is None or not ok or not path.startswith(HOME + "/")
                 or opt(o, "owner", USER) not in (USER, "root")
                 or not all(NAME_RE.match(f) for f in former_names)
+                or not all(m in MODELS for m in models)
                 or not all(f.startswith(HOME + "/") and f != path
                            and f != os.path.normpath(expand(o.get("path", "")))
                            for f in former_paths)
@@ -682,6 +718,8 @@ def load_registry():
             # path) and carries its choice, state and update settings over,
             # without reinstalling (see fix_renamed_plugins).
             "former_names": former_names,
+            # The printers it is offered on; empty for all of them.
+            "models": models,
             "former_paths": former_paths,
             # What Moonraker gets: the section without the Updater's options.
             "moonraker": [(k, v) for k, v in parser.items(section)
@@ -1569,15 +1607,25 @@ def sync_plugins():
     chosen_channels = rename_keys(chosen_channels, renamed)
     installed = {p["name"]: is_installed(p, state) for p in plugins}
     retired = set(p["name"] for p in plugins if p["retired"])
-    plugins = [p for p in plugins if p["name"] not in retired
-               or installed[p["name"]] or (selection or {}).get(p["name"])]
+    # Plugins for other models: listed only where installed, so they can be
+    # turned off; never installed here.
+    model = printer_model()
+    other = set(p["name"] for p in plugins
+                if not fits_model(p, model) and not installed[p["name"]])
+    for p in plugins:
+        if p["name"] in other and (selection or {}).get(p["name"]):
+            log("%s is not offered on this printer (%s); not installed"
+                % (p["title"], model))
+    plugins = [p for p in plugins if p["name"] not in other
+               and (p["name"] not in retired or installed[p["name"]]
+                    or (selection or {}).get(p["name"]))]
     choices, channels = {}, {}
     for p in plugins:
         wanted = None if selection is None else selection.get(p["name"])
         choices[p["name"]] = installed[p["name"]] if wanted is None else wanted
         if p["kind"] == "web":
             channels[p["name"]] = chosen_channels.get(p["name"], p["channel"])
-    for name in sorted(set(selection or {}) - set(choices) - retired):
+    for name in sorted(set(selection or {}) - set(choices) - retired - other):
         log("%s: '%s' is not in the plugin list; ignored"
             % (os.path.basename(selection_file()), name))
     # Moved plugins: the old one goes, its successor comes in its place. The

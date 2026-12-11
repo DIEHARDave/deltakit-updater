@@ -1,7 +1,12 @@
 #!/bin/bash
-# FLSUN_Updater installer for the FLSun T1 Pro.
+# FLSUN_Updater installer for the FLSun T1 Pro, T1, S1, S1 Pro and V400.
 # Run as the pi user from the cloned repo: ~/FLSUN_Updater/install.sh
 # Safe to re-run, e.g. after a FLSun firmware update.
+#
+# The V400 (Speeder Pad, Ubuntu 20.04) keeps FLSun's older folder layout,
+# ~/klipper_config/printer_1; legacy_layout.sh makes ~/printer_data out of
+# links into it, moving nothing. Its 2022 Moonraker is too old for the
+# Updater's Moonraker component, so DeltaKit Moonraker goes on first.
 
 set -e
 
@@ -11,6 +16,9 @@ MOONRAKER_CONF="${CONFIG_DIR}/moonraker.conf"
 GENERATED="${CONFIG_DIR}/flsun_updater_plugins.conf"
 ASVC="${HOME}/printer_data/moonraker.asvc"
 SERVICE="flsun_updater"
+MOONRAKER_DIR="${HOME}/moonraker"
+DELTAKIT_MOONRAKER_DIR="${HOME}/FLSUN_moonraker"
+DELTAKIT_MOONRAKER_URL="https://github.com/DIEHARDave/deltakit-moonraker.git"
 
 msg() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -20,15 +28,44 @@ die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 [ "$REPO_DIR" = "${HOME}/FLSUN_Updater" ] \
     || die "clone the repo to ${HOME}/FLSUN_Updater (it is at $REPO_DIR)"
 [ -x /usr/bin/python3 ] || die "/usr/bin/python3 not found"
+
+# The V400's Ubuntu image keeps its clock with systemd-timesyncd and has
+# git's https support; prepare.sh and flsun-timesync fix FLSun's Debian
+# image on the T1 and S1.
+UBUNTU=""
+if grep -qs '^ID=ubuntu' /etc/os-release; then
+    UBUNTU=1
+fi
+
+# A no-op on a printer with its own ~/printer_data.
+bash "${REPO_DIR}/legacy_layout.sh" setup updater
 [ -f "$MOONRAKER_CONF" ] || die "$MOONRAKER_CONF not found"
 
-# Clock, certificates and git https support, shared with the other FLSun
-# plugins; see prepare.sh.
-"${REPO_DIR}/prepare.sh"
+if [ -z "$UBUNTU" ]; then
+    # Clock, certificates and git https support, shared with the other
+    # FLSun plugins; see prepare.sh.
+    "${REPO_DIR}/prepare.sh"
+fi
 
-msg "Installing the boot service that sets the clock"
-sudo install -m 755 "${REPO_DIR}/system/flsun-timesync" /usr/local/bin/flsun-timesync
-sudo install -m 644 "${REPO_DIR}/system/flsun-timesync.service" /etc/systemd/system/flsun-timesync.service
+# The Moonraker component needs Moonraker's update_manager/common.py,
+# which FLSun's 2023 Moonraker (T1, S1) has and the V400's 2022 one doesn't.
+if [ ! -f "${MOONRAKER_DIR}/moonraker/components/update_manager/common.py" ]; then
+    msg "This printer's Moonraker is too old for FLSUN_Updater; installing DeltaKit Moonraker first"
+    msg "(it builds Python from source: allow an hour or more)"
+    if [ ! -d "${DELTAKIT_MOONRAKER_DIR}/.git" ]; then
+        git clone "$DELTAKIT_MOONRAKER_URL" "$DELTAKIT_MOONRAKER_DIR" \
+            || die "could not clone $DELTAKIT_MOONRAKER_URL"
+    fi
+    "${DELTAKIT_MOONRAKER_DIR}/install.sh"
+    [ -f "${MOONRAKER_DIR}/moonraker/components/update_manager/common.py" ] \
+        || die "DeltaKit Moonraker didn't install; see its messages above"
+fi
+
+if [ -z "$UBUNTU" ]; then
+    msg "Installing the boot service that sets the clock"
+    sudo install -m 755 "${REPO_DIR}/system/flsun-timesync" /usr/local/bin/flsun-timesync
+    sudo install -m 644 "${REPO_DIR}/system/flsun-timesync.service" /etc/systemd/system/flsun-timesync.service
+fi
 
 msg "Installing the updater service"
 chmod 755 "${REPO_DIR}/flsun_updater.py"
@@ -36,7 +73,10 @@ sudo install -m 644 "${REPO_DIR}/system/${SERVICE}.service" "/etc/systemd/system
 sudo install -m 644 "${REPO_DIR}/system/${SERVICE}.path" "/etc/systemd/system/${SERVICE}.path"
 sudo install -m 644 "${REPO_DIR}/system/flsun_updater_web.service" /etc/systemd/system/flsun_updater_web.service
 sudo systemctl daemon-reload
-sudo systemctl enable flsun-timesync.service "${SERVICE}.service" "${SERVICE}.path" > /dev/null 2>&1
+if [ -z "$UBUNTU" ]; then
+    sudo systemctl enable flsun-timesync.service > /dev/null 2>&1
+fi
+sudo systemctl enable "${SERVICE}.service" "${SERVICE}.path" > /dev/null 2>&1
 sudo systemctl restart "${SERVICE}.path"
 
 msg "Adding the Moonraker update manager entries"
