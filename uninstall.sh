@@ -21,7 +21,9 @@ sudo rm -f "/etc/systemd/system/${SERVICE}.path" "/etc/systemd/system/${SERVICE}
 sudo rm -f /etc/systemd/system/flsun_updater_web.service
 sudo rm -f /etc/systemd/system/flsun_updater_usb.service \
     /etc/systemd/system/usb-mount@.service.d/flsun_updater.conf \
-    /etc/systemd/system/u-mount@.service.d/flsun_updater.conf
+    /etc/systemd/system/u-mount@.service.d/flsun_updater.conf \
+    /etc/udev/rules.d/99-flsun-updater-usb.rules
+sudo udevadm control --reload 2> /dev/null || true
 sudo rm -f /etc/sudoers.d/zz-flsun-updater
 sudo systemctl daemon-reload
 

@@ -120,5 +120,62 @@ class Sync(Base):
         self.assertEqual(removed, ["t1only"])
 
 
+class Units(Base):
+    """ensure_units installs the USB hooks the model has: FLSun's mount
+    unit drop-ins on the T1 and S1, a udev rule on the V400."""
+
+    def setUp(self):
+        super().setUp()
+        self.etc = os.path.join(HOME, "etc")
+        units = [(u, self.etc + d, m) for u, d, m in fu.UNITS]
+        for p in (mock.patch.object(fu, "UNITS", units),
+                  mock.patch.object(fu.subprocess, "call", return_value=0)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def exists(self, path):
+        return os.path.exists(self.etc + path)
+
+    def test_t1(self):
+        fu.ensure_units()
+        self.assertTrue(self.exists(
+            "/etc/systemd/system/usb-mount@.service.d/flsun_updater.conf"))
+        self.assertFalse(self.exists("/etc/udev/rules.d/99-flsun-updater-usb.rules"))
+        calls = [c.args[0] for c in fu.subprocess.call.call_args_list]
+        self.assertNotIn(["udevadm", "control", "--reload"], calls)
+
+    def test_v400(self):
+        self.write(V400_CFG, '"Flsun-V400"\n')
+        fu.ensure_units()
+        self.assertFalse(self.exists(
+            "/etc/systemd/system/usb-mount@.service.d/flsun_updater.conf"))
+        self.assertTrue(self.exists("/etc/udev/rules.d/99-flsun-updater-usb.rules"))
+        self.assertTrue(self.exists("/etc/systemd/system/flsun_updater_usb.service"))
+        calls = [c.args[0] for c in fu.subprocess.call.call_args_list]
+        self.assertIn(["udevadm", "control", "--reload"], calls)
+
+
+class UsbWait(Base):
+    def setUp(self):
+        super().setUp()
+        for p in (mock.patch.object(fu, "cmd_run"),
+                  mock.patch.object(fu.time, "sleep")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_runs_once_mounted(self):
+        stick = [("/dev/sda1", "/home/pi/gcode_files/USB-Disk", False)]
+        with mock.patch.object(fu, "usb_mounts", side_effect=[[], [], stick]):
+            fu.cmd_usb(None)
+        fu.cmd_run.assert_called_once()
+
+    def test_gives_up_without_a_stick(self):
+        clock = iter(range(0, 1000, 5))
+        with mock.patch.object(fu, "usb_mounts", return_value=[]), \
+                mock.patch.object(fu.time, "time", side_effect=lambda: next(clock)):
+            fu.cmd_usb(None)
+        fu.cmd_run.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -74,7 +74,9 @@ WEB_CLIENTS = [os.path.join(HOME, "mainsail"), os.path.join(HOME, "fluidd")]
 SUDOERS = "/etc/sudoers.d/zz-flsun-updater"
 # Recovery without a network: a USB stick with this file turns plugins off.
 # FLSun's udev rules mount sticks under ~/printer_data/gcodes (/etc/um);
-# HelixScreen mounts them read-only under /mnt/usb.
+# HelixScreen mounts them read-only under /mnt/usb. On the V400, FLSun's
+# rule runs /usr/sbin/usbmount.sh, which mounts the stick read-write at
+# ~/gcode_files/USB-Disk with systemd-mount --no-block.
 RECOVERY_FILE = "flsun_recovery.cfg"
 RECOVERY_DONE = "flsun_recovery.done.cfg"
 RECOVERY_LOG = "flsun_recovery.log"
@@ -97,21 +99,30 @@ FLSUN_KLIPPER_DROPIN = \
 FLSUN_KLIPPER_MCU_VERSION = "/home/pi/printer_data/flsun_klipper_mcu_version"
 STOCK_MCU_VERSION = "v0.10.0-439-gdfa5afdf"   # T1 Pro
 STOCK_T1_VERSION = "v1.0.6.3"                 # regular T1, as v1.0.6.3-18-g9d78b20
-# Installed from system/: the file's name there, and where it goes.
+# Installed from system/: the file's name there, where it goes, and the
+# models it is for (empty: all).
 UNITS = [
-    ("flsun_updater.service", "/etc/systemd/system/flsun_updater.service"),
-    ("flsun_updater.path", "/etc/systemd/system/flsun_updater.path"),
+    ("flsun_updater.service", "/etc/systemd/system/flsun_updater.service", ()),
+    ("flsun_updater.path", "/etc/systemd/system/flsun_updater.path", ()),
     ("flsun_updater_web.service",
-     "/etc/systemd/system/flsun_updater_web.service"),
+     "/etc/systemd/system/flsun_updater_web.service", ()),
     ("flsun_updater_usb.service",
-     "/etc/systemd/system/flsun_updater_usb.service"),
-    # FLSun's mount units: usb-mount@ for a partition, u-mount@ for a stick
-    # without a partition table.
+     "/etc/systemd/system/flsun_updater_usb.service", ()),
+    # FLSun's mount units on the T1 and S1: usb-mount@ for a partition,
+    # u-mount@ for a stick without a partition table.
     ("usb-mount-dropin.conf",
-     "/etc/systemd/system/usb-mount@.service.d/flsun_updater.conf"),
+     "/etc/systemd/system/usb-mount@.service.d/flsun_updater.conf",
+     ("t1", "s1")),
     ("usb-mount-dropin.conf",
-     "/etc/systemd/system/u-mount@.service.d/flsun_updater.conf"),
+     "/etc/systemd/system/u-mount@.service.d/flsun_updater.conf",
+     ("t1", "s1")),
+    # The V400 has no mount unit to hook into: a udev rule of our own
+    # starts flsun_updater_usb.service, which waits for FLSun's mount.
+    ("flsun_updater_usb.rules", "/etc/udev/rules.d/99-flsun-updater-usb.rules",
+     ("v400",)),
 ]
+# How long the usb command waits for a stick to be mounted (seconds).
+USB_MOUNT_WAIT = 30
 LOCK = "/run/flsun_updater.lock"
 WEB_LOCK = "/run/flsun_updater_web.lock"
 MOONRAKER = "http://127.0.0.1:7125"
@@ -512,8 +523,11 @@ def fix_refresh_times():
 def ensure_units():
     """Installs FLSUN_Updater's systemd units from the repo, so that an
     update from the update manager also brings new or changed units."""
-    changed, paths = False, []
-    for unit, dst in UNITS:
+    changed, paths, rules = False, [], False
+    model = printer_model()
+    for unit, dst, models in UNITS:
+        if models and model not in models:
+            continue
         src = os.path.join(REPO_DIR, "system", unit)
         with open(src) as f:
             text = f.read()
@@ -530,8 +544,11 @@ def ensure_units():
         changed = True
         if unit.endswith(".path"):
             paths.append(unit)
+        rules = rules or unit.endswith(".rules")
     if changed:
         subprocess.call(["systemctl", "daemon-reload"])
+    if rules:
+        subprocess.call(["udevadm", "control", "--reload"])
     for unit in paths:
         # A path unit watches what it was started with until restarted.
         subprocess.call(["systemctl", "restart", unit])
@@ -1980,6 +1997,18 @@ def cmd_run(_args):
         finish_recovery()
 
 
+def cmd_usb(args):
+    """Started for a USB stick: on the T1 and S1 once FLSun's mount unit has
+    mounted it, on the V400 by a udev rule while FLSun's mount is still on
+    its way. Waits for the stick to be mounted, then runs."""
+    deadline = time.time() + USB_MOUNT_WAIT
+    while not usb_mounts():
+        if time.time() > deadline:
+            return
+        time.sleep(0.5)
+    cmd_run(args)
+
+
 def cmd_web_apply(_args):
     """Installs releases that the Moonraker component downloaded. Each
     request names a plugin; its path and options come from
@@ -2043,10 +2072,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("run", help="repair, then install or remove plugins")
+    sub.add_parser("usb", help="wait for a USB stick to be mounted, then run")
     sub.add_parser("web-apply", help="install downloaded remote releases")
     sub.add_parser("list", help="show the plugins")
     args = parser.parse_args()
-    commands = {"run": cmd_run, "web-apply": cmd_web_apply, "list": cmd_list}
+    commands = {"run": cmd_run, "usb": cmd_usb, "web-apply": cmd_web_apply,
+                "list": cmd_list}
     if args.command not in commands:
         parser.print_help()
         sys.exit(2)

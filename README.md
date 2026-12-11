@@ -49,7 +49,7 @@ If you try it on an S1:
 
 **Only some plugins are offered on the V400:** `flsun_moonraker`, `flsun_klipper`, `flsun_theme` and `diehard-pushraker`. The others depend on the T1's and S1's screen or system image, or haven't been checked on a V400 yet, so they aren't listed there. Each plugin's printers are in its `deltakit_models` option in [extra_plugins.moonraker.conf](extra_plugins.moonraker.conf).
 
-**Not done yet:** HelixScreen on the V400, and [recovery from a USB stick](#recovery-from-a-usb-stick). The V400 mounts USB sticks with FLSun's own script, and DeltaKit Updater doesn't watch for those yet.
+**Not done yet:** HelixScreen on the V400. [Recovery from a USB stick](#recovery-from-a-usb-stick) is set up for the V400 but hasn't been tried on one.
 
 **Please report what you find**, problems or success, by [opening an issue](https://github.com/DIEHARDave/deltakit-updater/issues/new). Include the Speeder Pad image version (`#Vol:` at the top of FLSun's `printer.cfg`), the installer's output and what happened.
 
@@ -260,6 +260,8 @@ If a plugin leaves the printer unreachable, for example with no Wi-Fi, a USB sti
    ```
 
 3. Plug the stick into the printer and turn it on, or plug it in while the printer is on.
+
+On the V400, FLSun's own rule mounts the stick at `~/gcode_files/USB-Disk`. A udev rule that DeltaKit Updater adds (`/etc/udev/rules.d/99-flsun-updater-usb.rules`) starts the check, which waits up to 30 seconds for that mount. This hasn't been tried on a V400 yet.
 
 The plugins are removed as if you had set them to `no` in `flsun_plugins.cfg`, after any running print. The file is then renamed `flsun_recovery.done.cfg`, so it isn't applied again while the stick stays in, and `flsun_recovery.log` on the stick shows what happened. A recovery file only turns plugins off; turn them back on as usual once the printer is reachable.
 

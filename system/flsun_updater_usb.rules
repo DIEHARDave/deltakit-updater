@@ -1,0 +1,8 @@
+# Installed by FLSUN_Updater on the FLSun V400 as
+# /etc/udev/rules.d/99-flsun-updater-usb.rules. FLSun's own rule
+# (USB-Disk-Print_by-zzcatvs.rules) mounts a stick at ~/gcode_files/USB-Disk
+# with systemd-mount --no-block; this starts FLSUN_Updater's USB service,
+# which waits for that mount and looks on the stick for flsun_recovery.cfg.
+# The event comes for the disk and for its partition; the second start
+# joins the first. Also runs at boot for a stick that is already plugged in.
+ACTION=="add", SUBSYSTEM=="block", KERNEL=="sd*", RUN+="/bin/systemctl start --no-block flsun_updater_usb.service"
