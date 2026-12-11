@@ -33,7 +33,8 @@ If you try it on an S1:
 
 - **Start with only `flsun_moonraker` and `flsun_klipper`.** Turn on other plugins once those work.
 - **Leave `flsun_macros` off.** DeltaKit Macros was written for the T1. Its `PID_BED` would replace the S1's, which tunes both bed zones. Its `PRINT_START` and `PRINT_END` don't know about the S1's second bed zone.
-- **The other plugins** haven't been checked against the S1. The ones that run only on the Linux board (timelapse, remote screen, theme, Fluidd, diehard-pushraker) should work as on the T1. DeltaKit AFC and HelixScreen haven't been looked at for the S1.
+- **The other plugins** haven't been checked against the S1. The ones that run only on the Linux board (timelapse, remote screen, theme, Fluidd, diehard-pushraker) should work as on the T1. DeltaKit AFC hasn't been looked at for the S1.
+- **HelixScreen** is set up for the S1's 1024x600 screen, from FLSun's firmware files only: see [HelixScreen on the S1](#helixscreen-on-the-s1-and-s1-pro-experimental). Try it last, with ssh working first.
 
 **Please report what you find**, problems or success, by [opening an issue](https://github.com/DIEHARDave/deltakit-updater/issues/new). Include the model (S1 or S1 Pro), FLSun's firmware version, the plugins you turned on and what happened. For Klipper problems, the [DeltaKit Klipper issues](https://github.com/DIEHARDave/deltakit-klipper/issues) are the better place, with `~/printer_data/logs/klippy.log`.
 
@@ -111,6 +112,20 @@ What to expect from a build made for another printer:
 - Report bugs to HelixScreen if they also happen on a CC1. Report anything specific to the T1 Pro here.
 
 Before v1.1.0-beta.10, the T1 Pro ran builds from [DIEHARDave/helixscreen](https://github.com/DIEHARDave/helixscreen/releases) (v1.1.0-beta.8-T1). Updating to a CC1 release keeps your settings.
+
+### HelixScreen on the S1 and S1 Pro: EXPERIMENTAL
+
+**Nobody has run this on an S1 yet.** The S1s have the T1's Linux board with a 1024x600 screen and a Goodix touch controller. DeltaKit Updater tells them apart by FLSun's `product.ini` and does this differently:
+
+- **Release.** It installs the same `helixscreen-cc1.zip`, but only v1.2.0-alpha.6 or newer. Older ones, including the stable 1.1 releases, have no fonts for this screen size. Don't switch to a 1.1 release in **Settings > Updates** either.
+- **Settings.** HelixScreen has no S1 preset, so its setup wizard runs at the first start.
+- **FLSun's monitor.** On the S1, FLSun's `monitor` service starts the stock screen again whenever it isn't running. A small service, `flsun-screen-hold`, keeps it from doing that while HelixScreen is installed.
+
+You lose what only FLSun's screen app does, such as its update screen. Turning `helixscreen` off brings it back.
+
+**If touch lands in the wrong place**, stop the `helixscreen` service in Mainsail or Fluidd (HelixScreen saves over its settings while it runs), open `helixscreen/settings.json` there, add `"force_calibration": true` to `"input"` (add `"input": {"force_calibration": true}` if it isn't there) and start the service again. HelixScreen then starts with its touch calibration. **If the screen is unusable**, turn `helixscreen` off from Mainsail: `DISABLE_PLUGIN NAME=helixscreen`.
+
+Please [report](https://github.com/DIEHARDave/deltakit-updater/issues/new) how it goes, with `/tmp/helixscreen-launcher.log`.
 
 ### OrcaSlicer profile
 

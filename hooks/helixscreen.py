@@ -1,4 +1,4 @@
-"""FLSUN_Updater hook for HelixScreen on the FLSun T1 Pro.
+"""FLSUN_Updater hook for HelixScreen on the FLSun T1 Pro, T1, S1 and S1 Pro.
 
 HelixScreen replaces FLSun's stock screen app, which /etc/rc.local starts
 through /home/pi/qt/out_linux/startboot.sh. The hook swaps that script,
@@ -17,8 +17,14 @@ HelixScreen's releases have no T1 package, so the T1 runs the Centauri
 Carbon (cc1) one: a static armv7 build for the same 480x272 panel. That
 package's config/settings.json is the CC1's preset, so a fresh install gets
 the flsun_t1 preset instead, with the T1's display and touch settings, which
-upstream leaves out of the preset. HelixScreen's own updater is turned off:
-it runs the bundled install.sh, which doesn't know the T1.
+upstream leaves out of the preset.
+
+The S1 and S1 Pro (untested) have the same board with a 1024x600 panel and a
+Goodix touch controller, and FLSun's screen app is 3d_print_gui instead of
+TUI. They take the cc1 package too, from the first release whose build has
+the fonts for that size. Not the ad5m package: HelixScreen then applies the
+Adventurer 5M's touch calibration. They get no preset, so HelixScreen's
+setup wizard runs.
 """
 
 import json
@@ -32,9 +38,12 @@ import time
 HOOKS_DIR = os.path.dirname(os.path.realpath(__file__))
 BOOT_SCRIPT = os.path.join(HOOKS_DIR, "helixscreen_startboot.sh")
 WIFI_SCRIPT_SRC = os.path.join(HOOKS_DIR, "helixscreen_wifi.sh")
-STOCK_SCRIPT = os.path.join(HOOKS_DIR, "flsun_startboot.sh")
+STOCK_SCRIPTS = {"t1": os.path.join(HOOKS_DIR, "flsun_startboot.sh"),
+                 "s1": os.path.join(HOOKS_DIR, "flsun_s1_startboot.sh")}
+STOCK_APPS = {"t1": "TUI", "s1": "3d_print_gui"}
 QT_DIR = "/home/pi/qt/out_linux"
 STARTBOOT = os.path.join(QT_DIR, "startboot.sh")
+PRODUCT_INI = os.path.join(QT_DIR, "product.ini")
 WIFI_SCRIPT = os.path.join(QT_DIR, "helixscreen_wifi.sh")
 STARTBOOT_FLSUN = STARTBOOT + ".flsun"
 STATE_DIR = "/home/pi/helixscreen-state"
@@ -43,6 +52,9 @@ SCREEN_UNIT = "flsun-screen"
 HELIX_UNIT = "helixscreen"
 UNIT_SRC = os.path.join(HOOKS_DIR, "helixscreen.service")
 UNIT_FILE = "/etc/systemd/system/helixscreen.service"
+HOLD_UNIT = "flsun-screen-hold"
+HOLD_UNIT_SRC = os.path.join(HOOKS_DIR, HOLD_UNIT + ".service")
+HOLD_UNIT_FILE = "/etc/systemd/system/%s.service" % HOLD_UNIT
 ASVC = "/home/pi/printer_data/moonraker.asvc"
 PD_CONFIG = "/home/pi/printer_data/config"
 PD_HELIX = os.path.join(PD_CONFIG, "helixscreen")
@@ -84,7 +96,49 @@ T1_INPUT = {
     "touch_range": {"valid": True, "swap_axes": True, "min_x": -19,
                     "max_x": 486, "min_y": 267, "max_y": -3, "rotation": 0},
 }
+# The S1's panel is landscape, so no rotation. Touch is left to HelixScreen:
+# the Goodix driver's range is the panel's with the axes swapped (600x1024),
+# which HelixScreen recognizes.
+S1_DISPLAY = {"rotate": 0, "rotation_probed": True}
+# The first cc1 build with fonts for more than 480x272.
+S1_MIN_RELEASE = "v1.2.0-alpha.6"
 ENV_UPDATES = "HELIX_DISABLE_AUTO_UPDATES"
+
+
+def _model():
+    """"s1" for the S1 and S1 Pro, else "t1". FLSun's product.ini names the
+    S1s; the T1s don't have the file."""
+    try:
+        with open(PRODUCT_INI, errors="replace") as f:
+            m = re.search(r"^\s*ProductType\s*=\s*(\S+)", f.read(), re.M)
+    except OSError:
+        m = None
+    if m:
+        return "s1" if m.group(1).lower().startswith("s1") else "t1"
+    if (os.path.exists(os.path.join(QT_DIR, STOCK_APPS["s1"]))
+            and not os.path.exists(os.path.join(QT_DIR, STOCK_APPS["t1"]))):
+        return "s1"
+    return "t1"
+
+
+def _version_key(tag):
+    """Sorts v1.2.0-alpha.6 < v1.2.0-beta.1 < v1.2.0. None if unreadable."""
+    m = re.match(r"v?(\d+)\.(\d+)\.(\d+)(?:-([a-z]+)\.?(\d*))?$", tag)
+    if not m:
+        return None
+    return (tuple(int(n) for n in m.group(1, 2, 3)),
+            m.group(4) or "~", int(m.group(5) or 0))
+
+
+def accepts_release(spec, tag, log):
+    """Whether a new install can start from this release."""
+    if _model() != "s1":
+        return True
+    key = _version_key(tag)
+    if key is not None and key >= _version_key(S1_MIN_RELEASE):
+        return True
+    log("  skipping HelixScreen %s: no fonts for the S1's screen" % tag)
+    return False
 
 
 def _copy(src, dst):
@@ -109,8 +163,8 @@ def _keep_config(old_cfg, new_cfg):
                     _copy(os.path.join(src, sub), os.path.join(dst, sub))
 
 
-def _t1_settings(new_root, log):
-    """Replaces the CC1 package's settings.json with the T1's. Settings kept
+def _screen_settings(new_root, log):
+    """Replaces the CC1 package's settings.json with the printer's. Settings kept
     from an earlier install are left alone."""
     path = os.path.join(new_root, "config", "settings.json")
     try:
@@ -120,18 +174,22 @@ def _t1_settings(new_root, log):
         settings = None
     if settings is not None and settings.get("preset") != "cc1":
         return
-    preset = os.path.join(new_root, "assets", "config", "presets",
-                          "flsun_t1.json")
-    try:
-        with open(preset) as f:
-            settings = json.load(f)
-    except (OSError, ValueError) as e:
-        log("WARNING: can't read %s (%s); detection will pick the preset"
-            % (preset, e))
-        settings = {"wizard_completed": False}
-    settings.setdefault("display", {}).update(T1_DISPLAY)
-    settings.setdefault("input", {}).update(T1_INPUT)
-    log("Setting up HelixScreen for the T1 Pro's screen")
+    if _model() == "s1":
+        settings = {"wizard_completed": False, "display": dict(S1_DISPLAY)}
+        log("Setting up HelixScreen for the S1's screen (untested)")
+    else:
+        preset = os.path.join(new_root, "assets", "config", "presets",
+                              "flsun_t1.json")
+        try:
+            with open(preset) as f:
+                settings = json.load(f)
+        except (OSError, ValueError) as e:
+            log("WARNING: can't read %s (%s); detection will pick the preset"
+                % (preset, e))
+            settings = {"wizard_completed": False}
+        settings.setdefault("display", {}).update(T1_DISPLAY)
+        settings.setdefault("input", {}).update(T1_INPUT)
+        log("Setting up HelixScreen for the T1 Pro's screen")
     path = os.path.realpath(path)  # write through a link into printer_data
     with open(path + ".tmp", "w") as f:
         json.dump(settings, f, indent=2)
@@ -343,7 +401,7 @@ def post_extract(spec, old_root, new_root, log):
         return
     if os.path.isdir(old_cfg):
         _keep_config(old_cfg, new_cfg)
-    _t1_settings(new_root, log)
+    _screen_settings(new_root, log)
     _allow_self_update(new_root, log)
     _link_user_config(new_root, log)
 
@@ -374,6 +432,39 @@ def _install_unit(log):
         changed = True
     _set_asvc(True, log)
     return changed
+
+
+def _hold_monitor(log):
+    """Keeps FLSun's monitor.service, where it runs, from starting the stock
+    screen over HelixScreen. Call before stopping the stock screen."""
+    if subprocess.call(["systemctl", "is-enabled", "--quiet", "monitor.service"],
+                       stderr=subprocess.DEVNULL) != 0:
+        return
+    with open(HOLD_UNIT_SRC) as f:
+        unit = f.read()
+    try:
+        with open(HOLD_UNIT_FILE) as f:
+            same = f.read() == unit
+    except FileNotFoundError:
+        same = False
+    if not same:
+        with open(HOLD_UNIT_FILE + ".tmp", "w") as f:
+            f.write(unit)
+        os.chmod(HOLD_UNIT_FILE + ".tmp", 0o644)
+        os.replace(HOLD_UNIT_FILE + ".tmp", HOLD_UNIT_FILE)
+        subprocess.call(["systemctl", "daemon-reload"])
+        log("Installed %s.service: keeps FLSun's monitor from restarting the"
+            " stock screen" % HOLD_UNIT)
+    subprocess.call(["systemctl", "enable", "--now", HOLD_UNIT + ".service"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _release_monitor():
+    if os.path.exists(HOLD_UNIT_FILE):
+        subprocess.call(["systemctl", "disable", "--now", HOLD_UNIT + ".service"],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.remove(HOLD_UNIT_FILE)
+        subprocess.call(["systemctl", "daemon-reload"])
 
 
 def _set_asvc(present, log):
@@ -422,6 +513,7 @@ def _remove_unit(log):
 
 def _screen_pids(install_dir):
     helix_bin = install_dir + "/bin/"
+    stock = [os.path.join(QT_DIR, app) for app in STOCK_APPS.values()]
     pids = []
     for pid in os.listdir("/proc"):
         if not pid.isdigit() or int(pid) == os.getpid():
@@ -436,7 +528,7 @@ def _screen_pids(install_dir):
             continue
         prog = args[1] if (os.path.basename(args[0]) == "sh"
                            and len(args) > 1) else args[0]
-        if prog.startswith(helix_bin) or prog == os.path.join(QT_DIR, "TUI"):
+        if prog.startswith(helix_bin) or prog in stock:
             pids.append(int(pid))
     return pids
 
@@ -464,8 +556,8 @@ def _start_screen(log):
         subprocess.call(["systemctl", "start", HELIX_UNIT + ".service"])
         return
     # Starts the screen as rc.local does at boot, after sourcing /etc/profile:
-    # the stock TUI needs its Qt library paths. RemainAfterExit keeps the
-    # stock TUI, which its start script backgrounds, from being killed.
+    # the stock screen needs its Qt library paths. RemainAfterExit keeps the
+    # stock app, which its start script backgrounds, from being killed.
     subprocess.call([
         "systemd-run", "--unit=" + SCREEN_UNIT, "-p", "RemainAfterExit=yes",
         "--description=Touchscreen (restarted by FLSUN_Updater)",
@@ -487,12 +579,13 @@ def _is_helix_script(path):
 
 
 def _is_stock_script(path):
-    """True if path is a non-empty script that starts FLSun's TUI."""
+    """True if path is a non-empty script that starts FLSun's screen app."""
     # Binary: FLSun's script has Chinese comments, and the service may run
     # with an ASCII locale.
     try:
         with open(path, "rb") as f:
-            return b"out_linux/TUI" in f.read()
+            app = "out_linux/" + STOCK_APPS[_model()]
+            return app.encode() in f.read()
     except OSError:
         return False
 
@@ -501,7 +594,8 @@ def _repair_stock_script(log):
     """Some printers' startboot.sh was already empty before HelixScreen
     went on, which left an empty startboot.sh.flsun and a screen stuck on
     the boot logo. Puts back FLSun's stock script (hooks/flsun_startboot.sh,
-    copied from a T1 Pro) when the kept one is missing or broken."""
+    copied from a T1 Pro, or flsun_s1_startboot.sh from FLSun's S1 firmware)
+    when the kept one is missing or broken."""
     if _is_stock_script(STARTBOOT_FLSUN):
         return
     log("%s is missing or broken; putting back FLSun's stock script"
@@ -509,7 +603,7 @@ def _repair_stock_script(log):
     if os.path.exists(STARTBOOT_FLSUN):
         shutil.copy2(STARTBOOT_FLSUN, STARTBOOT_FLSUN + ".broken")
     tmp = STARTBOOT_FLSUN + ".tmp"
-    shutil.copyfile(STOCK_SCRIPT, tmp)
+    shutil.copyfile(STOCK_SCRIPTS[_model()], tmp)
     os.chmod(tmp, 0o755)
     os.replace(tmp, STARTBOOT_FLSUN)
 
@@ -560,6 +654,7 @@ def after_install(spec, log):
     """After a new install, an update or a rollback."""
     _install_boot_script(log)
     _install_unit(log)
+    _hold_monitor(log)
     _stop_screen(spec["abspath"])
     _link_user_config(spec["abspath"], log)
     _share_screen(log)
@@ -574,6 +669,7 @@ def at_boot(spec, log):
     doesn't save over them halfway."""
     changed = _install_boot_script(log)
     changed = _install_unit(log) or changed
+    _hold_monitor(log)
     changed = _allow_self_update(spec["abspath"], log) or changed
     if _link_state(spec["abspath"])[1] or _share_state():
         _stop_screen(spec["abspath"])
@@ -592,6 +688,7 @@ def before_remove(spec, log):
     shutil.copy2(STARTBOOT_FLSUN, STARTBOOT)
     _stop_screen(spec["abspath"])
     _remove_unit(log)
+    _release_monitor()
     cfg = os.path.join(spec["abspath"], "config")
     if os.path.isdir(cfg):
         shutil.rmtree(CONFIG_BACKUP, ignore_errors=True)

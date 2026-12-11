@@ -1,0 +1,21 @@
+# Installed by DeltaKit Updater (hooks/helixscreen.py) as
+# /etc/systemd/system/flsun-screen-hold.service, where FLSun's
+# monitor.service is on (S1 and S1 Pro).
+#
+# FLSun's /etc/monitor runs startboot.sh every few seconds while
+# `pgrep -f 3d_print_gui` (TUI on a T1) finds nothing. With HelixScreen
+# in place of that app it would undo every stop and log to /etc/monmesg
+# forever. This idle process carries both names, so the monitor leaves the
+# screen alone and keeps doing its other jobs. FLSun's kill9.sh ends it when
+# the stock screen starts.
+[Unit]
+Description=Keeps FLSun's monitor from restarting the stock screen (DeltaKit Updater)
+Before=monitor.service
+
+[Service]
+Type=simple
+ExecStart=/bin/sh -c 'while :; do sleep 86400; done' 3d_print_gui TUI
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

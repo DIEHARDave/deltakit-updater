@@ -1240,7 +1240,8 @@ def call_hook(p, func, *args):
 
 def find_release(p, channel):
     """Returns (tag, download url) of the newest release on the channel
-    that has the plugin's asset, or None."""
+    that has the plugin's asset and that its hook accepts, or None."""
+    accepts = getattr(load_hook(p), "accepts_release", None)
     req = urllib.request.Request(
         "https://api.github.com/repos/%s/releases?per_page=30" % p["repo"],
         headers={"Accept": "application/vnd.github+json"})
@@ -1251,6 +1252,8 @@ def find_release(p, channel):
             continue
         for asset in rel.get("assets", []):
             if asset.get("name") == p["asset_name"]:
+                if accepts and not accepts(p, rel["tag_name"], log):
+                    break
                 return rel["tag_name"], asset["browser_download_url"]
     return None
 
