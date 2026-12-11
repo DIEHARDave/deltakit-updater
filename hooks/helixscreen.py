@@ -1,4 +1,5 @@
-"""FLSUN_Updater hook for HelixScreen on the FLSun T1 Pro, T1, S1 and S1 Pro.
+"""FLSUN_Updater hook for HelixScreen on the FLSun T1 Pro, T1, S1, S1 Pro
+and V400.
 
 HelixScreen replaces FLSun's stock screen app, which /etc/rc.local starts
 through /home/pi/qt/out_linux/startboot.sh. The hook swaps that script,
@@ -24,6 +25,16 @@ Goodix touch controller, and FLSun's screen app is 3d_print_gui instead of
 TUI. They take the cc1 package too, from the first release whose build has
 the fonts for that size. Not the ad5m package: HelixScreen then applies the
 Adventurer 5M's touch calibration. They get no preset, so HelixScreen's
+setup wizard runs.
+
+The V400 (untested) has a different Linux board, FLSun's Speeder Pad
+(Allwinner R818, Ubuntu 20.04 armhf), with a 1024x600 panel and a Goodix
+gt9xx touch controller. Its screen is KlipperScreen, in KlipperScreen.service
+(X11), not a FLSun boot script. The hook disables that unit while HelixScreen
+is installed and runs HelixScreen in its own helixscreen.service
+(helixscreen_v400.service), which conflicts with it; on removal KlipperScreen
+is enabled again. NetworkManager already manages Wi-Fi there, so Wi-Fi isn't
+switched. It takes the cc1 package from the same release as the S1, and the
 setup wizard runs.
 """
 
@@ -51,6 +62,13 @@ CONFIG_BACKUP = "/home/pi/helixscreen-config.bak"
 SCREEN_UNIT = "flsun-screen"
 HELIX_UNIT = "helixscreen"
 UNIT_SRC = os.path.join(HOOKS_DIR, "helixscreen.service")
+V400_UNIT_SRC = os.path.join(HOOKS_DIR, "helixscreen_v400.service")
+# The V400's screen, which HelixScreen replaces there.
+KS_UNIT = "KlipperScreen.service"
+# FLSun's printer name in the V400's older folder layout, or through
+# DeltaKit's ~/printer_data/config link to it.
+PRINTERNAME_CFGS = ["/home/pi/printer_data/config/printername.cfg",
+                    "/home/pi/klipper_config/printer_1/printername.cfg"]
 UNIT_FILE = "/etc/systemd/system/helixscreen.service"
 HOLD_UNIT = "flsun-screen-hold"
 HOLD_UNIT_SRC = os.path.join(HOOKS_DIR, HOLD_UNIT + ".service")
@@ -102,12 +120,26 @@ T1_INPUT = {
 S1_DISPLAY = {"rotate": 0, "rotation_probed": True}
 # The first cc1 build with fonts for more than 480x272.
 S1_MIN_RELEASE = "v1.2.0-alpha.6"
+# The V400's 1024x600 panel is landscape too. Its Goodix touch declares
+# 800x480 (ctp_screen_max_x/y in the Speeder Pad's device tree) with no
+# swapped or inverted axes; left to HelixScreen and its wizard.
+V400_DISPLAY = {"rotate": 0, "rotation_probed": True}
+# Models that take the cc1 package only from S1_MIN_RELEASE on.
+LARGE_SCREEN = ("s1", "v400")
 ENV_UPDATES = "HELIX_DISABLE_AUTO_UPDATES"
 
 
 def _model():
-    """"s1" for the S1 and S1 Pro, else "t1". FLSun's product.ini names the
-    S1s; the T1s don't have the file."""
+    """"v400", "s1" for the S1 and S1 Pro, else "t1". The V400 names itself
+    in printername.cfg ("Flsun-V400"); FLSun's product.ini names the S1s;
+    the T1s have neither."""
+    for path in PRINTERNAME_CFGS:
+        try:
+            with open(path, errors="replace") as f:
+                if re.search(r"v400", f.read(), re.I):
+                    return "v400"
+        except OSError:
+            pass
     try:
         with open(PRODUCT_INI, errors="replace") as f:
             m = re.search(r"^\s*ProductType\s*=\s*(\S+)", f.read(), re.M)
@@ -132,12 +164,14 @@ def _version_key(tag):
 
 def accepts_release(spec, tag, log):
     """Whether a new install can start from this release."""
-    if _model() != "s1":
+    model = _model()
+    if model not in LARGE_SCREEN:
         return True
     key = _version_key(tag)
     if key is not None and key >= _version_key(S1_MIN_RELEASE):
         return True
-    log("  skipping HelixScreen %s: no fonts for the S1's screen" % tag)
+    log("  skipping HelixScreen %s: no fonts for the %s's screen"
+        % (tag, model.upper()))
     return False
 
 
@@ -174,9 +208,13 @@ def _screen_settings(new_root, log):
         settings = None
     if settings is not None and settings.get("preset") != "cc1":
         return
-    if _model() == "s1":
+    model = _model()
+    if model == "s1":
         settings = {"wizard_completed": False, "display": dict(S1_DISPLAY)}
         log("Setting up HelixScreen for the S1's screen (untested)")
+    elif model == "v400":
+        settings = {"wizard_completed": False, "display": dict(V400_DISPLAY)}
+        log("Setting up HelixScreen for the V400's screen (untested)")
     else:
         preset = os.path.join(new_root, "assets", "config", "presets",
                               "flsun_t1.json")
@@ -411,7 +449,7 @@ def post_extract(spec, old_root, new_root, log):
 def _install_unit(log):
     """Installs helixscreen.service and lists it in moonraker.asvc.
     Returns True if the unit changed."""
-    with open(UNIT_SRC) as f:
+    with open(V400_UNIT_SRC if _model() == "v400" else UNIT_SRC) as f:
         unit = f.read()
     try:
         with open(UNIT_FILE) as f:
@@ -552,6 +590,12 @@ def _stop_screen(install_dir):
 
 def _start_screen(log):
     log("Starting the screen")
+    if _model() == "v400":
+        # helixscreen.service conflicts with KlipperScreen.service, so
+        # starting either one stops the other.
+        unit = HELIX_UNIT + ".service" if os.path.exists(UNIT_FILE) else KS_UNIT
+        subprocess.call(["systemctl", "start", unit])
+        return
     if _is_helix_script(STARTBOOT) and os.path.exists(UNIT_FILE):
         subprocess.call(["systemctl", "start", HELIX_UNIT + ".service"])
         return
@@ -648,10 +692,78 @@ def _install_boot_script(log):
     return changed
 
 
+# ------------------------------------------------------------------- V400
+
+def _unit_enabled(unit):
+    return subprocess.call(["systemctl", "is-enabled", "--quiet", unit],
+                           stderr=subprocess.DEVNULL) == 0
+
+
+def _klipperscreen(on, log):
+    """Turns the V400's KlipperScreen.service on (enabled and started) or
+    off (disabled and stopped). Returns True if it was changed."""
+    if not os.path.exists("/etc/systemd/system/" + KS_UNIT) \
+            and not os.path.exists("/lib/systemd/system/" + KS_UNIT):
+        return False
+    if on == _unit_enabled(KS_UNIT):
+        return False
+    log("%s KlipperScreen" % ("Turning back on" if on else "Turning off"))
+    subprocess.call(["systemctl", "enable" if on else "disable", "--now",
+                     KS_UNIT], stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL)
+    return True
+
+
+def _keep_settings(spec, log):
+    cfg = os.path.join(spec["abspath"], "config")
+    if os.path.isdir(cfg):
+        shutil.rmtree(CONFIG_BACKUP, ignore_errors=True)
+        # symlinks=False: copy what the links into printer_data point to.
+        shutil.copytree(cfg, CONFIG_BACKUP, symlinks=False,
+                        ignore_dangling_symlinks=True)
+        log("HelixScreen's settings are kept in " + CONFIG_BACKUP)
+        if os.path.isdir(PD_HELIX):
+            log("They also stay in " + PD_HELIX + "; a reinstall picks them up")
+    shutil.rmtree(STATE_DIR, ignore_errors=True)
+
+
+def _v400_after_install(spec, log):
+    _install_unit(log)
+    _klipperscreen(False, log)
+    _stop_screen(spec["abspath"])
+    _link_user_config(spec["abspath"], log)
+    _own_pd()
+    _start_screen(log)
+
+
+def _v400_at_boot(spec, log):
+    changed = _install_unit(log)
+    # A FLSun update or a KIAUH run can turn KlipperScreen back on.
+    changed = _klipperscreen(False, log) or changed
+    changed = _allow_self_update(spec["abspath"], log) or changed
+    if _link_state(spec["abspath"])[1]:
+        _stop_screen(spec["abspath"])
+        _link_user_config(spec["abspath"], log)
+        changed = True
+    _own_pd()
+    if changed:
+        _restart_screen(spec, log)
+
+
+def _v400_before_remove(spec, log):
+    _stop_screen(spec["abspath"])
+    _remove_unit(log)
+    _keep_settings(spec, log)
+    _klipperscreen(True, log)
+
+
 # ------------------------------------------------------------ entry points
 
 def after_install(spec, log):
     """After a new install, an update or a rollback."""
+    if _model() == "v400":
+        _v400_after_install(spec, log)
+        return
     _install_boot_script(log)
     _install_unit(log)
     _hold_monitor(log)
@@ -667,6 +779,9 @@ def at_boot(spec, log):
     """On every FLSUN_Updater run while installed. Moves an older install's
     settings into printer_data with the screen stopped, so HelixScreen
     doesn't save over them halfway."""
+    if _model() == "v400":
+        _v400_at_boot(spec, log)
+        return
     changed = _install_boot_script(log)
     changed = _install_unit(log) or changed
     _hold_monitor(log)
@@ -683,22 +798,16 @@ def at_boot(spec, log):
 
 
 def before_remove(spec, log):
+    if _model() == "v400":
+        _v400_before_remove(spec, log)
+        return
     _repair_stock_script(log)
     log("Setting the screen to start FLSun's stock screen at boot")
     shutil.copy2(STARTBOOT_FLSUN, STARTBOOT)
     _stop_screen(spec["abspath"])
     _remove_unit(log)
     _release_monitor()
-    cfg = os.path.join(spec["abspath"], "config")
-    if os.path.isdir(cfg):
-        shutil.rmtree(CONFIG_BACKUP, ignore_errors=True)
-        # symlinks=False: copy what the links into printer_data point to.
-        shutil.copytree(cfg, CONFIG_BACKUP, symlinks=False,
-                        ignore_dangling_symlinks=True)
-        log("HelixScreen's settings are kept in " + CONFIG_BACKUP)
-        if os.path.isdir(PD_HELIX):
-            log("They also stay in " + PD_HELIX + "; a reinstall picks them up")
-    shutil.rmtree(STATE_DIR, ignore_errors=True)
+    _keep_settings(spec, log)
     if os.path.exists(WIFI_SCRIPT):
         log("Handing Wi-Fi back to FLSun's screen")
         subprocess.call([WIFI_SCRIPT, "flsun"])

@@ -47,9 +47,9 @@ If you try it on an S1:
 - **FLSun's 2022 Moonraker is too old** for DeltaKit Updater's Moonraker component, so the installer installs [DeltaKit Moonraker](https://github.com/DIEHARDave/deltakit-moonraker#flsun-v400-experimental) first. On the V400 that builds Python 3.13 on the printer: allow an hour or more.
 - **The clock and git fixes** below are for the T1's Debian 10 image. Ubuntu's own time service and git work, so they're skipped.
 
-**Only some plugins are offered on the V400:** `flsun_moonraker`, `flsun_klipper`, `flsun_theme` and `diehard-pushraker`. The others depend on the T1's and S1's screen or system image, or haven't been checked on a V400 yet, so they aren't listed there. Each plugin's printers are in its `deltakit_models` option in [extra_plugins.moonraker.conf](extra_plugins.moonraker.conf).
+**Only some plugins are offered on the V400:** `flsun_moonraker`, `flsun_klipper`, `flsun_theme`, `diehard-pushraker` and `helixscreen` ([HelixScreen on the V400](#helixscreen-on-the-v400-experimental)). The others depend on the T1's and S1's screen or system image, or haven't been checked on a V400 yet, so they aren't listed there. Each plugin's printers are in its `deltakit_models` option in [extra_plugins.moonraker.conf](extra_plugins.moonraker.conf).
 
-**Not done yet:** HelixScreen on the V400. [Recovery from a USB stick](#recovery-from-a-usb-stick) is set up for the V400 but hasn't been tried on one.
+[Recovery from a USB stick](#recovery-from-a-usb-stick) is set up for the V400 but hasn't been tried on one.
 
 **Please report what you find**, problems or success, by [opening an issue](https://github.com/DIEHARDave/deltakit-updater/issues/new). Include the Speeder Pad image version (`#Vol:` at the top of FLSun's `printer.cfg`), the installer's output and what happened.
 
@@ -141,6 +141,17 @@ You lose what only FLSun's screen app does, such as its update screen. Turning `
 **If touch lands in the wrong place**, stop the `helixscreen` service in Mainsail or Fluidd (HelixScreen saves over its settings while it runs), open `helixscreen/settings.json` there, add `"force_calibration": true` to `"input"` (add `"input": {"force_calibration": true}` if it isn't there) and start the service again. HelixScreen then starts with its touch calibration. **If the screen is unusable**, turn `helixscreen` off from Mainsail: `DISABLE_PLUGIN NAME=helixscreen`.
 
 Please [report](https://github.com/DIEHARDave/deltakit-updater/issues/new) how it goes, with `/tmp/helixscreen-launcher.log`.
+
+### HelixScreen on the V400: EXPERIMENTAL
+
+**Nobody has run this on a V400 yet.** It's built from FLSun's Speeder Pad image V1.4: a 1024x600 panel with a Goodix touch controller, and KlipperScreen as the screen.
+
+- **Package:** the same one as on the S1 (`helixscreen-cc1.zip`, from v1.2.0-alpha.6 on, the first with fonts for 1024x600). HelixScreen's setup wizard runs at the first start.
+- **KlipperScreen is turned off, not removed.** HelixScreen runs in its own `helixscreen.service`, and `KlipperScreen.service` is disabled while HelixScreen is installed. If something turns KlipperScreen back on, the next DeltaKit Updater run turns it off again. Removing `helixscreen` turns KlipperScreen back on.
+- **Wi-Fi:** the Speeder Pad's Wi-Fi is already run by NetworkManager, which HelixScreen's Wi-Fi settings use, so nothing is switched.
+- **Touch:** the touch controller reports an 800x480 range on the 1024x600 panel. If touches land in the wrong place, run HelixScreen's touch calibration.
+
+Try it with SSH working first. If the screen stays blank, `DISABLE_PLUGIN NAME=helixscreen`, or a [recovery stick](#recovery-from-a-usb-stick) with `helixscreen: no`, brings KlipperScreen back.
 
 ### OrcaSlicer profile
 

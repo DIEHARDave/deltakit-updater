@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The HelixScreen hook on a T1 and on an S1: model detection, the release a
+"""The HelixScreen hook on a T1, an S1 and a V400: model detection, the release a
 new install starts from, its settings, and FLSun's own start script.
 
     python3 test/test_helixscreen_model.py
@@ -33,7 +33,13 @@ class HelixModel(unittest.TestCase):
         self.h.PRODUCT_INI = os.path.join(self.dir, "product.ini")
         self.h.STARTBOOT = os.path.join(self.dir, "startboot.sh")
         self.h.STARTBOOT_FLSUN = self.h.STARTBOOT + ".flsun"
+        self.printername = os.path.join(self.dir, "printername.cfg")
+        self.h.PRINTERNAME_CFGS = [self.printername]
         self.logs = []
+
+    def v400(self):
+        with open(self.printername, "w") as f:
+            f.write('"Flsun-V400"\n')
 
     def log(self, msg):
         self.logs.append(msg)
@@ -53,6 +59,8 @@ class HelixModel(unittest.TestCase):
             self.assertEqual(self.h._model(), "s1")
         self.product("T1Pro")
         self.assertEqual(self.h._model(), "t1")
+        self.v400()
+        self.assertEqual(self.h._model(), "v400")
 
     def test_accepts_release(self):
         ok = lambda tag: self.h.accepts_release({}, tag, self.log)
@@ -63,6 +71,9 @@ class HelixModel(unittest.TestCase):
         for tag in ("v1.2.0-alpha.6", "v1.2.0-alpha.10", "v1.2.0-beta.1",
                     "v1.2.0", "v1.3.0-alpha.1"):
             self.assertTrue(ok(tag), tag)
+        self.v400()
+        self.assertFalse(ok("v1.1.3"))
+        self.assertTrue(ok("v1.2.0-alpha.9"))
 
     def settings(self, start):
         root = os.path.join(self.dir, "new")
@@ -90,6 +101,10 @@ class HelixModel(unittest.TestCase):
         self.assertFalse(s1["wizard_completed"])
         mine = {"wizard_completed": True, "theme": "x"}
         self.assertEqual(self.settings(mine), mine)
+        self.v400()
+        v400 = self.settings({"preset": "cc1"})
+        self.assertEqual(v400, {"wizard_completed": False,
+                                "display": {"rotate": 0, "rotation_probed": True}})
 
     def test_stock_script(self):
         t1, s1 = self.h.STOCK_SCRIPTS["t1"], self.h.STOCK_SCRIPTS["s1"]
@@ -130,6 +145,73 @@ class HelixModel(unittest.TestCase):
                     mock.patch.object(fu, "load_hook", return_value=self.h), \
                     mock.patch.object(fu, "log"):
                 self.assertEqual(fu.find_release(p, "beta")[0], want)
+
+
+class HelixV400(unittest.TestCase):
+    """On the V400, HelixScreen takes KlipperScreen.service's place: no
+    FLSun boot script, its own unit, and KlipperScreen back on removal."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.h = load("helix_hook_v400", "hooks/helixscreen.py")
+        self.h._model = lambda: "v400"
+        self.h.UNIT_FILE = os.path.join(self.dir, "helixscreen.service")
+        self.h.ASVC = os.path.join(self.dir, "moonraker.asvc")
+        self.h.PD_CONFIG = os.path.join(self.dir, "pd")
+        self.h.PD_HELIX = os.path.join(self.h.PD_CONFIG, "helixscreen")
+        self.h.CONFIG_BACKUP = os.path.join(self.dir, "backup")
+        self.h.STATE_DIR = os.path.join(self.dir, "state")
+        self.spec = {"abspath": os.path.join(self.dir, "helixscreen")}
+        os.makedirs(os.path.join(self.spec["abspath"], "config"))
+        self.ks_enabled = True
+        self.calls = []
+
+        def call(cmd, **_kw):
+            self.calls.append(cmd)
+            if cmd[:3] == ["systemctl", "is-enabled", "--quiet"]:
+                if cmd[3] == self.h.KS_UNIT:
+                    return 0 if self.ks_enabled else 1
+                return 1
+            if cmd[0] == "systemctl" and cmd[1] in ("enable", "disable") \
+                    and self.h.KS_UNIT in cmd:
+                self.ks_enabled = cmd[1] == "enable"
+            return 0
+        real_exists = os.path.exists
+        ks_file = "/etc/systemd/system/" + self.h.KS_UNIT
+        for p in (mock.patch.object(self.h.subprocess, "call", side_effect=call),
+                  mock.patch.object(self.h.os.path, "exists",
+                                    side_effect=lambda x: x == ks_file or real_exists(x)),
+                  mock.patch.object(self.h.time, "sleep")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def log(self, _msg):
+        pass
+
+    def test_install_and_remove(self):
+        self.h.after_install(self.spec, self.log)
+        with open(self.h.UNIT_FILE) as f:
+            unit = f.read()
+        self.assertIn("Conflicts=KlipperScreen.service", unit)
+        self.assertIn("ExecStart=/home/pi/helixscreen/bin/helix-launcher.sh", unit)
+        self.assertFalse(self.ks_enabled)
+        self.assertIn(["systemctl", "start", "helixscreen.service"], self.calls)
+        with open(self.h.ASVC) as f:
+            self.assertIn("helixscreen", f.read().split())
+        self.calls.clear()
+        self.h.before_remove(self.spec, self.log)
+        self.assertFalse(os.path.exists(self.h.UNIT_FILE))
+        self.assertTrue(self.ks_enabled)
+        self.assertFalse(any("startboot" in " ".join(c) for c in self.calls))
+
+    def test_boot_turns_klipperscreen_off_again(self):
+        self.h.after_install(self.spec, self.log)
+        self.ks_enabled = True
+        self.calls.clear()
+        self.h.at_boot(self.spec, self.log)
+        self.assertFalse(self.ks_enabled)
+        self.assertIn(["systemctl", "start", "helixscreen.service"], self.calls)
 
 
 if __name__ == "__main__":

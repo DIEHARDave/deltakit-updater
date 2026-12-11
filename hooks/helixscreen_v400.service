@@ -1,0 +1,30 @@
+# Installed by FLSUN_Updater (hooks/helixscreen.py) on the FLSun V400 as
+# /etc/systemd/system/helixscreen.service.
+#
+# The V400's Speeder Pad has no FLSun boot script to swap: its screen is
+# KlipperScreen, in KlipperScreen.service (X11). HelixScreen draws on the
+# framebuffer itself, so the two can't run together. The hook disables
+# KlipperScreen.service while HelixScreen is installed, and enables it again
+# on removal. helixscreen is listed in moonraker.asvc, so Moonraker can stop
+# and start it.
+[Unit]
+Description=HelixScreen touchscreen (FLSUN_Updater)
+After=moonraker.service
+Conflicts=KlipperScreen.service
+
+[Service]
+Type=simple
+# The launcher (root) reads config/helixscreen.env, a link into
+# printer_data, only from a folder root owns. HelixScreen's own updater
+# hands the install to pi; this gives that one folder back on every start.
+ExecStartPre=-/bin/chown root:root /home/pi/helixscreen/config
+ExecStartPre=-/bin/chmod go-w /home/pi/helixscreen/config
+WorkingDirectory=/home/pi/helixscreen
+ExecStart=/home/pi/helixscreen/bin/helix-launcher.sh
+KillMode=control-group
+TimeoutStopSec=15
+# HelixScreen's own watchdog restarts the app after a crash.
+Restart=no
+
+[Install]
+WantedBy=multi-user.target
