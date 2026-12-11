@@ -11,7 +11,7 @@
 
 > **Parts:** the printers, boards, readers and other gear that go with this project are listed at [projects.die-hard.net/gear](https://projects.die-hard.net/gear) (Amazon affiliate links).
 
-Installs, updates and removes plugins for the **FLSun T1 Pro and T1** from Mainsail, Fluidd or a macro, and fixes the parts of FLSun's system image that stop updates from working. The **S1 and S1 Pro** are [EXPERIMENTAL](#the-s1-and-s1-pro-experimental).
+Installs, updates and removes plugins for the **FLSun T1 Pro and T1** from Mainsail, Fluidd or a macro, and fixes the parts of FLSun's system image that stop updates from working. The **S1 and S1 Pro** are [EXPERIMENTAL](#the-s1-and-s1-pro-experimental), and so is the **V400** ([below](#the-v400-experimental)).
 
 ## The regular T1 (not Pro): fully supported
 
@@ -37,6 +37,21 @@ If you try it on an S1:
 - **HelixScreen** is set up for the S1's 1024x600 screen, from FLSun's firmware files only: see [HelixScreen on the S1](#helixscreen-on-the-s1-and-s1-pro-experimental). Try it last, with ssh working first.
 
 **Please report what you find**, problems or success, by [opening an issue](https://github.com/DIEHARDave/deltakit-updater/issues/new). Include the model (S1 or S1 Pro), FLSun's firmware version, the plugins you turned on and what happened. For Klipper problems, the [DeltaKit Klipper issues](https://github.com/DIEHARDave/deltakit-klipper/issues) are the better place, with `~/printer_data/logs/klippy.log`.
+
+## The V400: EXPERIMENTAL
+
+**Nobody has run DeltaKit Updater on a V400 yet.** The V400 support is built from FLSun's Speeder Pad image V1.4. The V400's mainboard runs the same firmware as the T1 Pro, but its Linux board is different:
+
+- **The Speeder Pad** runs Ubuntu 20.04 on an Allwinner board, with KlipperScreen as its screen. DeltaKit Updater tells it apart by FLSun's `printername.cfg` (`Flsun-V400`).
+- **FLSun's older folder layout** (`~/klipper_config/printer_1`, `~/klipper_logs`, `~/gcode_files`) stays where it is. The installer makes `~/printer_data` out of links into it, shared with [DeltaKit Moonraker](https://github.com/DIEHARDave/deltakit-moonraker#flsun-v400-experimental) and [DeltaKit Klipper](https://github.com/DIEHARDave/deltakit-klipper#the-speeder-pads-folders). FLSun's factory reset, USB and printer-switch scripts keep working, and uninstalling the last DeltaKit part removes `~/printer_data` again.
+- **FLSun's 2022 Moonraker is too old** for DeltaKit Updater's Moonraker component, so the installer installs [DeltaKit Moonraker](https://github.com/DIEHARDave/deltakit-moonraker#flsun-v400-experimental) first. On the V400 that builds Python 3.13 on the printer: allow an hour or more.
+- **The clock and git fixes** below are for the T1's Debian 10 image. Ubuntu's own time service and git work, so they're skipped.
+
+**Only some plugins are offered on the V400:** `flsun_moonraker`, `flsun_klipper`, `flsun_theme` and `diehard-pushraker`. The others depend on the T1's and S1's screen or system image, or haven't been checked on a V400 yet, so they aren't listed there. Each plugin's printers are in its `deltakit_models` option in [extra_plugins.moonraker.conf](extra_plugins.moonraker.conf).
+
+**Not done yet:** HelixScreen on the V400, and [recovery from a USB stick](#recovery-from-a-usb-stick). The V400 mounts USB sticks with FLSun's own script, and DeltaKit Updater doesn't watch for those yet.
+
+**Please report what you find**, problems or success, by [opening an issue](https://github.com/DIEHARDave/deltakit-updater/issues/new). Include the Speeder Pad image version (`#Vol:` at the top of FLSun's `printer.cfg`), the installer's output and what happened.
 
 ## What it fixes
 
@@ -150,6 +165,20 @@ git clone https://github.com/DIEHARDave/deltakit-updater.git FLSUN_Updater
 The first two commands set the clock and repair certificates and git so that `git clone` works. Don't use `timedatectl set-ntp true`: on this image it stops the time service rather than starting it.
 
 The installer restarts Moonraker, and Klipper too unless a print is running (Klipper has to restart to load the plugin macros). Run it again after a FLSun firmware update.
+
+**On the V400**, skip the first two commands. The installer also installs DeltaKit Moonraker, which takes an hour or more and asks for `pi`'s password more than once. To run it unattended, with the password on FLSun's V1.4 image (`flsun_123`, from FLSun's own reset script; older images use `flsun`):
+
+```sh
+cd ~
+git clone https://github.com/DIEHARDave/deltakit-updater.git FLSUN_Updater
+printf '#!/bin/sh
+echo flsun_123
+' > ~/.pw && chmod 700 ~/.pw
+SUDO_ASKPASS=~/.pw nohup ~/FLSUN_Updater/install.sh > ~/klipper_logs/flsun_updater_install.log 2>&1 &
+tail -f ~/klipper_logs/flsun_updater_install.log
+```
+
+When the log ends with `Done.`, press Ctrl+C and remove the password file with `rm ~/.pw`.
 
 ## Use
 

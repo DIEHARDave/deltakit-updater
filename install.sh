@@ -24,6 +24,13 @@ msg() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" -ne 0 ] || die "run as the pi user, not root (sudo is used where needed)"
+# For unattended runs: SUDO_ASKPASS=<script that prints pi's password>
+# makes every sudo here, and in the scripts this runs (DeltaKit Moonraker's
+# installer on the V400), ask it instead of the terminal.
+if [ -n "${SUDO_ASKPASS:-}" ]; then
+    sudo() { command sudo -A "$@"; }
+    export -f sudo
+fi
 # The services point at this path.
 [ "$REPO_DIR" = "${HOME}/FLSUN_Updater" ] \
     || die "clone the repo to ${HOME}/FLSUN_Updater (it is at $REPO_DIR)"
