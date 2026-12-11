@@ -43,6 +43,7 @@ import os
 import re
 import shutil
 import signal
+import struct
 import subprocess
 import time
 
@@ -129,6 +130,12 @@ S1_MIN_RELEASE = "v1.2.0-alpha.6"
 V400_DISPLAY = {"rotate": 0, "rotation_probed": True}
 # Models that take the cc1 package only from S1_MIN_RELEASE on.
 LARGE_SCREEN = ("s1", "v400")
+# The package every model here runs. HelixScreen's in-app updater fetches
+# the asset release_info.json names: the cc1 build can't tell these boards
+# from the hardware (no Centauri Carbon or AD5M markers), so that file is
+# what keeps its updates on cc1. HelixScreen's own installer, run by hand,
+# takes the T1s, S1s and the V400 for a 32-bit Pi and installs pi32 instead.
+PACKAGE = "helixscreen-cc1.zip"
 ENV_UPDATES = "HELIX_DISABLE_AUTO_UPDATES"
 
 
@@ -695,6 +702,62 @@ def _install_boot_script(log):
     return changed
 
 
+def _static_arm32(path):
+    """True for a 32-bit ARM ELF without an interpreter: the cc1 build. The
+    pi32 build is dynamic (/lib/ld-linux-armhf.so.3)."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(52)
+            if len(head) < 52 or head[:4] != b"\x7fELF" or head[4] != 1 \
+                    or head[5] != 1 or head[18] != 0x28:
+                return False
+            phoff, = struct.unpack_from("<I", head, 28)
+            phentsize, phnum = struct.unpack_from("<HH", head, 42)
+            for i in range(phnum):
+                f.seek(phoff + i * phentsize)
+                if struct.unpack("<I", f.read(4))[0] == 3:  # PT_INTERP
+                    return False
+            return True
+    except (OSError, struct.error):
+        return False
+
+
+def _check_package(install_dir, log):
+    """Keeps HelixScreen's in-app updates on the cc1 package. Puts back
+    asset_name in release_info.json when it went missing (the app would then
+    find no update for this board), and warns when another package, such as
+    pi32 from HelixScreen's own installer, has taken the install's place."""
+    path = os.path.join(install_dir, "release_info.json")
+    try:
+        with open(path) as f:
+            info = json.load(f)
+    except FileNotFoundError:
+        info = None
+    except (OSError, ValueError):
+        info = None
+    if not isinstance(info, dict):
+        info = None
+    asset = (info or {}).get("asset_name") or ""
+    if asset == PACKAGE:
+        return
+    if asset:
+        log("WARNING: HelixScreen's %s package is installed in place of %s "
+            "(HelixScreen's own installer picks it on this printer). It hasn't "
+            "been tried here; to go back, turn helixscreen off and on again in "
+            "the PLUGINS window (settings are kept)" % (asset, PACKAGE))
+        return
+    if not _static_arm32(os.path.join(install_dir, "bin", "helix-screen")):
+        return
+    info = dict(info or {"project_name": "helixscreen",
+                         "project_owner": "prestonbrown"})
+    info["asset_name"] = PACKAGE
+    with open(path + ".tmp", "w") as f:
+        json.dump(info, f)
+    os.replace(path + ".tmp", path)
+    log("Put back asset_name %s in %s, so HelixScreen keeps updating"
+        " from the cc1 package" % (PACKAGE, path))
+
+
 # ------------------------------------------------------------------- V400
 
 def _unit_enabled(unit):
@@ -740,6 +803,7 @@ def _v400_after_install(spec, log):
 
 
 def _v400_at_boot(spec, log):
+    _check_package(spec["abspath"], log)
     changed = _install_unit(log)
     # A FLSun update or a KIAUH run can turn KlipperScreen back on.
     changed = _klipperscreen(False, log) or changed
@@ -806,6 +870,7 @@ def at_boot(spec, log):
     if _model() == "v400":
         _v400_at_boot(spec, log)
         return
+    _check_package(spec["abspath"], log)
     changed = _install_boot_script(log)
     changed = _install_unit(log) or changed
     _hold_monitor(log)

@@ -150,6 +150,7 @@ Please [report](https://github.com/DIEHARDave/deltakit-updater/issues/new) how i
 - **KlipperScreen is turned off, not removed.** HelixScreen runs in its own `helixscreen.service`, and `KlipperScreen.service` is disabled while HelixScreen is installed. If something turns KlipperScreen back on, the next DeltaKit Updater run turns it off again. Removing `helixscreen` turns KlipperScreen back on.
 - **Wi-Fi:** the Speeder Pad's Wi-Fi is already run by NetworkManager, which HelixScreen's Wi-Fi settings use, so nothing is switched.
 - **Touch:** the touch controller reports an 800x480 range on the 1024x600 panel. If touches land in the wrong place, run HelixScreen's touch calibration.
+- **Updates:** HelixScreen updates itself from **Settings > Updates**, and stays on the cc1 package: it fetches the package its `release_info.json` names, and leaves DeltaKit's service and KlipperScreen alone. Don't run HelixScreen's own installer on the V400: it takes the Speeder Pad for a 32-bit Raspberry Pi and installs its untested `pi32` package and service. DeltaKit Updater puts its own service back at its next run and logs a warning; turning `helixscreen` off and on again goes back to cc1, with your settings.
 
 Try it with SSH working first. If the screen stays blank, `DISABLE_PLUGIN NAME=helixscreen`, or a [recovery stick](#recovery-from-a-usb-stick) with `helixscreen: no`, brings KlipperScreen back.
 

@@ -147,6 +147,72 @@ class HelixModel(unittest.TestCase):
                 self.assertEqual(fu.find_release(p, "beta")[0], want)
 
 
+def elf(path, interp):
+    """A minimal 32-bit ARM ELF header with two program headers; the second
+    is PT_INTERP (3) for a dynamic binary, PT_LOAD (1) for a static one."""
+    import struct
+    head = bytearray(52)
+    head[:6] = b"\x7fELF\x01\x01"
+    struct.pack_into("<H", head, 18, 0x28)
+    struct.pack_into("<I", head, 28, 52)
+    struct.pack_into("<HH", head, 42, 32, 2)
+    ph = struct.pack("<I", 1) + bytes(28) + struct.pack("<I", 3 if interp else 1) + bytes(28)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(bytes(head) + ph)
+
+
+class HelixPackage(unittest.TestCase):
+    """_check_package keeps HelixScreen's in-app updates on the cc1 package."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.h = load("helix_hook_pkg", "hooks/helixscreen.py")
+        self.info = os.path.join(self.dir, "release_info.json")
+        self.bin = os.path.join(self.dir, "bin", "helix-screen")
+        self.logs = []
+
+    def write_info(self, info):
+        with open(self.info, "w") as f:
+            json.dump(info, f)
+
+    def read_info(self):
+        with open(self.info) as f:
+            return json.load(f)
+
+    def test_cc1_left_alone(self):
+        info = {"project_name": "helixscreen", "asset_name": "helixscreen-cc1.zip"}
+        self.write_info(info)
+        self.h._check_package(self.dir, self.logs.append)
+        self.assertEqual(self.read_info(), info)
+        self.assertEqual(self.logs, [])
+
+    def test_missing_asset_put_back_for_static_build(self):
+        elf(self.bin, interp=False)
+        self.write_info({"project_name": "helixscreen", "version": "v1.2.0"})
+        self.h._check_package(self.dir, self.logs.append)
+        self.assertEqual(self.read_info()["asset_name"], "helixscreen-cc1.zip")
+        self.assertEqual(self.read_info()["version"], "v1.2.0")
+
+    def test_missing_file_put_back_for_static_build(self):
+        elf(self.bin, interp=False)
+        self.h._check_package(self.dir, self.logs.append)
+        self.assertEqual(self.read_info()["asset_name"], "helixscreen-cc1.zip")
+
+    def test_dynamic_build_not_labelled_cc1(self):
+        elf(self.bin, interp=True)
+        self.h._check_package(self.dir, self.logs.append)
+        self.assertFalse(os.path.exists(self.info))
+
+    def test_pi32_warns(self):
+        elf(self.bin, interp=True)
+        self.write_info({"asset_name": "helixscreen-pi32.zip"})
+        self.h._check_package(self.dir, self.logs.append)
+        self.assertEqual(self.read_info(), {"asset_name": "helixscreen-pi32.zip"})
+        self.assertTrue(any("pi32" in l and "WARNING" in l for l in self.logs))
+
+
 class HelixV400(unittest.TestCase):
     """On the V400, HelixScreen takes KlipperScreen.service's place: no
     FLSun boot script, its own unit, and KlipperScreen back on removal."""
