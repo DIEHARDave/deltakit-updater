@@ -19,6 +19,16 @@ Type=simple
 # hands the install to pi; this gives that one folder back on every start.
 ExecStartPre=-/bin/chown root:root /home/pi/helixscreen/config
 ExecStartPre=-/bin/chmod go-w /home/pi/helixscreen/config
+# Unbind the framebuffer console (fbcon) before the splash draws, as
+# HelixScreen's own unit does: getty@tty1's login prompt, kernel messages and
+# the blinking console cursor would otherwise paint over the UI. A pad with a
+# DRM card keeps it bound unless helixscreen.env asks for fbdev: the DRM
+# backend sets KD_GRAPHICS on its VT instead. The launcher, which runs as
+# root here, unbinds it too, but only after the splash. A reboot or removing
+# HelixScreen binds it again (hooks/helixscreen.py).
+ExecStartPre=-/bin/sh -c 'if ! grep -Eqs "^HELIX_DISPLAY_BACKEND=.?fbdev" /home/pi/helixscreen/config/helixscreen.env; then for c in /dev/dri/card*; do [ -e "$$c" ] && exit 0; done; fi; for f in /sys/class/vtconsole/vtcon*/bind; do echo 0 > "$$f" 2>/dev/null || true; done'
+# Hide the console cursor as well, for a DRM backend and the moment before.
+ExecStartPre=-/bin/sh -c 'setterm --term linux --cursor off > /dev/tty1'
 WorkingDirectory=/home/pi/helixscreen
 ExecStart=/home/pi/helixscreen/bin/helix-launcher.sh
 KillMode=control-group

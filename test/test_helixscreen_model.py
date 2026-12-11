@@ -162,6 +162,11 @@ class HelixV400(unittest.TestCase):
         self.h.PD_HELIX = os.path.join(self.h.PD_CONFIG, "helixscreen")
         self.h.CONFIG_BACKUP = os.path.join(self.dir, "backup")
         self.h.STATE_DIR = os.path.join(self.dir, "state")
+        self.h.VTCONSOLE_DIR = os.path.join(self.dir, "vtconsole")
+        for name, bound in (("vtcon0", "1"), ("vtcon1", "0")):
+            os.makedirs(os.path.join(self.h.VTCONSOLE_DIR, name))
+            with open(os.path.join(self.h.VTCONSOLE_DIR, name, "bind"), "w") as f:
+                f.write(bound + "\n")
         self.spec = {"abspath": os.path.join(self.dir, "helixscreen")}
         os.makedirs(os.path.join(self.spec["abspath"], "config"))
         self.ks_enabled = True
@@ -194,6 +199,7 @@ class HelixV400(unittest.TestCase):
         with open(self.h.UNIT_FILE) as f:
             unit = f.read()
         self.assertIn("Conflicts=KlipperScreen.service", unit)
+        self.assertIn("/sys/class/vtconsole/vtcon*/bind", unit)
         self.assertIn("ExecStart=/home/pi/helixscreen/bin/helix-launcher.sh", unit)
         self.assertFalse(self.ks_enabled)
         self.assertIn(["systemctl", "start", "helixscreen.service"], self.calls)
@@ -204,6 +210,8 @@ class HelixV400(unittest.TestCase):
         self.assertFalse(os.path.exists(self.h.UNIT_FILE))
         self.assertTrue(self.ks_enabled)
         self.assertFalse(any("startboot" in " ".join(c) for c in self.calls))
+        with open(os.path.join(self.h.VTCONSOLE_DIR, "vtcon1", "bind")) as f:
+            self.assertEqual(f.read(), "1")
 
     def test_boot_turns_klipperscreen_off_again(self):
         self.h.after_install(self.spec, self.log)

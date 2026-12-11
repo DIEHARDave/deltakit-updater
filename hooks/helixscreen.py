@@ -65,6 +65,9 @@ UNIT_SRC = os.path.join(HOOKS_DIR, "helixscreen.service")
 V400_UNIT_SRC = os.path.join(HOOKS_DIR, "helixscreen_v400.service")
 # The V400's screen, which HelixScreen replaces there.
 KS_UNIT = "KlipperScreen.service"
+# The kernel consoles. helixscreen_v400.service unbinds the framebuffer one
+# (fbcon) so tty1 doesn't paint over HelixScreen; removal binds it again.
+VTCONSOLE_DIR = "/sys/class/vtconsole"
 # FLSun's printer name in the V400's older folder layout, or through
 # DeltaKit's ~/printer_data/config link to it.
 PRINTERNAME_CFGS = ["/home/pi/printer_data/config/printername.cfg",
@@ -750,9 +753,30 @@ def _v400_at_boot(spec, log):
         _restart_screen(spec, log)
 
 
+def _bind_consoles(log):
+    """Binds the kernel consoles helixscreen_v400.service unbound, so tty1
+    shows text again (until now only a reboot did)."""
+    try:
+        names = sorted(os.listdir(VTCONSOLE_DIR))
+    except OSError:
+        return
+    for name in names:
+        path = os.path.join(VTCONSOLE_DIR, name, "bind")
+        try:
+            with open(path) as f:
+                if f.read().strip() != "0":
+                    continue
+            with open(path, "w") as f:
+                f.write("1")
+            log("Gave the screen back to the text console (%s)" % name)
+        except OSError:
+            pass
+
+
 def _v400_before_remove(spec, log):
     _stop_screen(spec["abspath"])
     _remove_unit(log)
+    _bind_consoles(log)
     _keep_settings(spec, log)
     _klipperscreen(True, log)
 
