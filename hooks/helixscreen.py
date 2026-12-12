@@ -130,6 +130,17 @@ S1_MIN_RELEASE = "v1.2.0-alpha.6"
 V400_DISPLAY = {"rotate": 0, "rotation_probed": True}
 # Models that take the cc1 package only from S1_MIN_RELEASE on.
 LARGE_SCREEN = ("s1", "v400")
+# HelixScreen runs as root here and takes these boards for a Centauri Carbon
+# (see PACKAGE), so it makes /user-resource/helixscreen-state, the CC1's
+# state root on its data partition, at the top of the filesystem. The cache
+# goes to /var/cache/helixscreen instead (HELIX_CACHE_DIR in the units).
+# The state root has no override, so it becomes a link to /var/lib/helixscreen,
+# HelixScreen's state folder on a Raspberry Pi, and only that link is left
+# under /user-resource.
+CC1_ROOT_PARENT = "/user-resource"
+CC1_STATE_ROOT = "/user-resource/helixscreen-state"
+STATE_HOME = "/var/lib/helixscreen"
+CACHE_HOME = "/var/cache/helixscreen"
 # The package every model here runs. HelixScreen's in-app updater fetches
 # the asset release_info.json names: the cc1 build can't tell these boards
 # from the hardware (no Centauri Carbon or AD5M markers), so that file is
@@ -702,6 +713,50 @@ def _install_boot_script(log):
     return changed
 
 
+def _state_moved():
+    return (os.path.islink(CC1_STATE_ROOT)
+            and os.readlink(CC1_STATE_ROOT) == STATE_HOME)
+
+
+def _move_state(log):
+    """Points HelixScreen's CC1 state root at STATE_HOME, carrying over what
+    an earlier run left there (telemetry_device.json keeps the device id);
+    its cache is dropped, as it is only a cache. Call with the screen
+    stopped. Returns True if anything changed."""
+    if _state_moved():
+        return False
+    os.makedirs(STATE_HOME, exist_ok=True)
+    if os.path.lexists(CC1_STATE_ROOT):
+        if os.path.isdir(CC1_STATE_ROOT) and not os.path.islink(CC1_STATE_ROOT):
+            for name in os.listdir(CC1_STATE_ROOT):
+                dst = os.path.join(STATE_HOME, name)
+                if name == "cache" or os.path.lexists(dst):
+                    continue
+                shutil.move(os.path.join(CC1_STATE_ROOT, name), dst)
+            shutil.rmtree(CC1_STATE_ROOT)
+        else:
+            os.remove(CC1_STATE_ROOT)
+    os.makedirs(CC1_ROOT_PARENT, exist_ok=True)
+    os.symlink(STATE_HOME, CC1_STATE_ROOT)
+    log("Moved HelixScreen's state from %s to %s (a link stays), and its "
+        "cache to %s" % (CC1_STATE_ROOT, STATE_HOME, CACHE_HOME))
+    return True
+
+
+def _unmove_state(log):
+    """On removal: takes the link away, and /user-resource with it when
+    nothing else is in it. STATE_HOME stays, with HelixScreen's own backups;
+    the cache goes."""
+    if os.path.islink(CC1_STATE_ROOT):
+        os.remove(CC1_STATE_ROOT)
+        try:
+            os.rmdir(CC1_ROOT_PARENT)
+        except OSError:
+            pass
+        log("Removed the %s link" % CC1_STATE_ROOT)
+    shutil.rmtree(CACHE_HOME, ignore_errors=True)
+
+
 def _static_arm32(path):
     """True for a 32-bit ARM ELF without an interpreter: the cc1 build. The
     pi32 build is dynamic (/lib/ld-linux-armhf.so.3)."""
@@ -798,6 +853,7 @@ def _v400_after_install(spec, log):
     _klipperscreen(False, log)
     _stop_screen(spec["abspath"])
     _link_user_config(spec["abspath"], log)
+    _move_state(log)
     _own_pd()
     _start_screen(log)
 
@@ -808,9 +864,10 @@ def _v400_at_boot(spec, log):
     # A FLSun update or a KIAUH run can turn KlipperScreen back on.
     changed = _klipperscreen(False, log) or changed
     changed = _allow_self_update(spec["abspath"], log) or changed
-    if _link_state(spec["abspath"])[1]:
+    if _link_state(spec["abspath"])[1] or not _state_moved():
         _stop_screen(spec["abspath"])
         _link_user_config(spec["abspath"], log)
+        _move_state(log)
         changed = True
     _own_pd()
     if changed:
@@ -842,6 +899,7 @@ def _v400_before_remove(spec, log):
     _remove_unit(log)
     _bind_consoles(log)
     _keep_settings(spec, log)
+    _unmove_state(log)
     _klipperscreen(True, log)
 
 
@@ -858,6 +916,7 @@ def after_install(spec, log):
     _stop_screen(spec["abspath"])
     _link_user_config(spec["abspath"], log)
     _share_screen(log)
+    _move_state(log)
     _own_pd()
     _start_screen(log)
     _remote_screen(True, log)
@@ -875,10 +934,11 @@ def at_boot(spec, log):
     changed = _install_unit(log) or changed
     _hold_monitor(log)
     changed = _allow_self_update(spec["abspath"], log) or changed
-    if _link_state(spec["abspath"])[1] or _share_state():
+    if _link_state(spec["abspath"])[1] or _share_state() or not _state_moved():
         _stop_screen(spec["abspath"])
         _link_user_config(spec["abspath"], log)
         _share_screen(log)
+        _move_state(log)
         changed = True
     _own_pd()
     if changed:
@@ -897,6 +957,7 @@ def before_remove(spec, log):
     _remove_unit(log)
     _release_monitor()
     _keep_settings(spec, log)
+    _unmove_state(log)
     if os.path.exists(WIFI_SCRIPT):
         log("Handing Wi-Fi back to FLSun's screen")
         subprocess.call([WIFI_SCRIPT, "flsun"])

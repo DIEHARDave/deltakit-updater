@@ -125,6 +125,7 @@ What to expect from a build made for another printer:
 - HelixScreen's diagnostics and About screen give the platform as `cc1`.
 - The CC1 build is tuned for a board with 112 MB of RAM. It is optimized for size, and it draws in 16-bit color.
 - Report bugs to HelixScreen if they also happen on a CC1. Report anything specific to the T1 Pro here.
+- HelixScreen would keep its cache and state in `/user-resource`, the CC1's data partition, which it creates at the top of the filesystem on these printers. DeltaKit Updater puts the cache in `/var/cache/helixscreen` and the state in `/var/lib/helixscreen`, as on a Raspberry Pi. Only a link, `/user-resource/helixscreen-state`, stays behind, and removing HelixScreen takes it away. The same applies on the S1s and the V400.
 
 Before v1.1.0-beta.10, the T1 Pro ran builds from [DIEHARDave/helixscreen](https://github.com/DIEHARDave/helixscreen/releases) (v1.1.0-beta.8-T1). Updating to a CC1 release keeps your settings.
 

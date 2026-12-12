@@ -162,6 +162,76 @@ def elf(path, interp):
         f.write(bytes(head) + ph)
 
 
+def point_state_at(h, root):
+    h.CC1_ROOT_PARENT = os.path.join(root, "user-resource")
+    h.CC1_STATE_ROOT = os.path.join(h.CC1_ROOT_PARENT, "helixscreen-state")
+    h.STATE_HOME = os.path.join(root, "var-lib-helixscreen")
+    h.CACHE_HOME = os.path.join(root, "var-cache-helixscreen")
+
+
+class HelixState(unittest.TestCase):
+    """HelixScreen's CC1 state root on /user-resource becomes a link to
+    /var/lib/helixscreen; removal takes it away again."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.h = load("helix_hook_state", "hooks/helixscreen.py")
+        point_state_at(self.h, self.dir)
+        self.logs = []
+
+    def test_existing_state_moved_cache_dropped(self):
+        h = self.h
+        os.makedirs(os.path.join(h.CC1_STATE_ROOT, "cache", "helix_thumbs"))
+        with open(os.path.join(h.CC1_STATE_ROOT, "telemetry_device.json"), "w") as f:
+            f.write('{"id": "abc"}')
+        os.makedirs(h.STATE_HOME)
+        with open(os.path.join(h.STATE_HOME, "settings.json.backup"), "w") as f:
+            f.write("{}")
+        self.assertTrue(h._move_state(self.logs.append))
+        self.assertTrue(h._state_moved())
+        with open(os.path.join(h.STATE_HOME, "telemetry_device.json")) as f:
+            self.assertEqual(f.read(), '{"id": "abc"}')
+        self.assertTrue(os.path.exists(os.path.join(h.STATE_HOME, "settings.json.backup")))
+        self.assertFalse(os.path.exists(os.path.join(h.STATE_HOME, "cache")))
+        self.assertFalse(h._move_state(self.logs.append))
+
+    def test_newer_state_home_wins(self):
+        h = self.h
+        os.makedirs(h.CC1_STATE_ROOT)
+        os.makedirs(h.STATE_HOME)
+        for root, text in ((h.CC1_STATE_ROOT, "old"), (h.STATE_HOME, "kept")):
+            with open(os.path.join(root, "telemetry_device.json"), "w") as f:
+                f.write(text)
+        h._move_state(self.logs.append)
+        with open(os.path.join(h.STATE_HOME, "telemetry_device.json")) as f:
+            self.assertEqual(f.read(), "kept")
+
+    def test_fresh_and_removal(self):
+        h = self.h
+        h._move_state(self.logs.append)
+        self.assertEqual(os.readlink(h.CC1_STATE_ROOT), h.STATE_HOME)
+        os.makedirs(os.path.join(h.CACHE_HOME, "plugins"))
+        h._unmove_state(self.logs.append)
+        self.assertFalse(os.path.lexists(h.CC1_ROOT_PARENT))
+        self.assertFalse(os.path.exists(h.CACHE_HOME))
+        self.assertTrue(os.path.isdir(h.STATE_HOME))
+
+    def test_removal_keeps_a_real_user_resource(self):
+        h = self.h
+        h._move_state(self.logs.append)
+        os.makedirs(os.path.join(h.CC1_ROOT_PARENT, "something-else"))
+        h._unmove_state(self.logs.append)
+        self.assertTrue(os.path.isdir(os.path.join(h.CC1_ROOT_PARENT, "something-else")))
+        self.assertFalse(os.path.lexists(h.CC1_STATE_ROOT))
+
+    def test_units_set_the_cache(self):
+        for unit in ("helixscreen.service", "helixscreen_v400.service"):
+            with open(os.path.join(REPO, "hooks", unit)) as f:
+                self.assertIn("Environment=HELIX_CACHE_DIR=/var/cache/helixscreen\n",
+                              f.read(), unit)
+
+
 class HelixPackage(unittest.TestCase):
     """_check_package keeps HelixScreen's in-app updates on the cc1 package."""
 
@@ -229,6 +299,7 @@ class HelixV400(unittest.TestCase):
         self.h.CONFIG_BACKUP = os.path.join(self.dir, "backup")
         self.h.STATE_DIR = os.path.join(self.dir, "state")
         self.h.VTCONSOLE_DIR = os.path.join(self.dir, "vtconsole")
+        point_state_at(self.h, self.dir)
         for name, bound in (("vtcon0", "1"), ("vtcon1", "0")):
             os.makedirs(os.path.join(self.h.VTCONSOLE_DIR, name))
             with open(os.path.join(self.h.VTCONSOLE_DIR, name, "bind"), "w") as f:
@@ -262,6 +333,7 @@ class HelixV400(unittest.TestCase):
 
     def test_install_and_remove(self):
         self.h.after_install(self.spec, self.log)
+        self.assertTrue(self.h._state_moved())
         with open(self.h.UNIT_FILE) as f:
             unit = f.read()
         self.assertIn("Conflicts=KlipperScreen.service", unit)
@@ -278,6 +350,7 @@ class HelixV400(unittest.TestCase):
         self.assertFalse(any("startboot" in " ".join(c) for c in self.calls))
         with open(os.path.join(self.h.VTCONSOLE_DIR, "vtcon1", "bind")) as f:
             self.assertEqual(f.read(), "1")
+        self.assertFalse(os.path.lexists(self.h.CC1_ROOT_PARENT))
 
     def test_boot_turns_klipperscreen_off_again(self):
         self.h.after_install(self.spec, self.log)

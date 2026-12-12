@@ -14,6 +14,11 @@ After=moonraker.service
 [Service]
 Type=simple
 Environment=HELIX_FLSUN_UNIT=1
+# HelixScreen takes these boards for a Centauri Carbon and would keep its
+# cache under /user-resource, the CC1's data partition, which these printers
+# don't have. HELIX_CACHE_DIR is its own override (hooks/helixscreen.py also
+# moves its state off /user-resource).
+Environment=HELIX_CACHE_DIR=/var/cache/helixscreen
 # The launcher (root) reads config/helixscreen.env, a link into
 # printer_data, only from a folder root owns. HelixScreen's own updater
 # hands the install to pi; this gives that one folder back on every start.
