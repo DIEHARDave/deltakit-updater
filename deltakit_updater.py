@@ -77,6 +77,9 @@ SELF_CONF = os.path.join(CONFIG_DIR, "deltakit-updater.conf")
 SELF_CONF_OLD = os.path.join(CONFIG_DIR, "flsun_updater.conf")
 GENERATED = os.path.join(CONFIG_DIR, "deltakit-updater-plugins.conf")
 GENERATED_OLD = os.path.join(CONFIG_DIR, "flsun_updater_plugins.conf")
+# Ours, under either name: until ensure_include removes the old one, its
+# entries are copies, not a plugin's own.
+GENERATED_ALL = (GENERATED, GENERATED_OLD)
 ASVC = os.path.join(DATA_DIR, "moonraker.asvc")
 STATE = os.path.join(DATA_DIR, "deltakit-updater-state.json")
 STATE_OLD = os.path.join(DATA_DIR, "flsun_updater_state.json")
@@ -888,7 +891,7 @@ def own_update_file(name):
     to start when a section is declared twice."""
     active, commented = update_header_re(name), update_header_re(name, True)
     for path in sorted(glob.glob(os.path.join(CONFIG_DIR, "*.conf"))):
-        if path == GENERATED:
+        if path in GENERATED_ALL:
             continue
         try:
             with open(path, errors="replace") as f:
@@ -1164,7 +1167,7 @@ def move_copied_entry(name, origin, former):
     changed = False
     headers = (update_header_re(name), update_header_re(name, True))
     for path in sorted(glob.glob(os.path.join(CONFIG_DIR, "*.conf"))):
-        if path == GENERATED or os.path.islink(path):
+        if path in GENERATED_ALL or os.path.islink(path):
             continue  # a link follows its repo; GENERATED is rewritten anyway
         try:
             with open(path, errors="replace") as f:
@@ -1282,7 +1285,7 @@ def rename_copied_entry(old, p):
     headers = (update_header_re(old), update_header_re(old, True))
     taken = (update_header_re(p["name"]), update_header_re(p["name"], True))
     for path in sorted(glob.glob(os.path.join(CONFIG_DIR, "*.conf"))):
-        if path == GENERATED or os.path.islink(path):
+        if path in GENERATED_ALL or os.path.islink(path):
             continue
         try:
             with open(path, errors="replace") as f:

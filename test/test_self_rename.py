@@ -170,6 +170,13 @@ class Component(SelfBase):
         fu.write_update_entries([], {"installed": {}}, {})
         self.assertIn("\n[deltakit]\n", self.read(fu.GENERATED))
 
+    def test_old_generated_is_not_an_own_entry(self):
+        # On the first run after the rename the old generated file still
+        # lists the plugins' entries; they are copies, so they must still
+        # be written to the new file (seen on the T1 2026-12-13).
+        self.write(fu.GENERATED_OLD, "[update_manager foo]\ntype: git_repo\n")
+        self.assertIsNone(fu.own_update_file("foo"))
+
 
 class Include(SelfBase):
     def test_generated_include(self):
