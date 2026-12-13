@@ -133,7 +133,7 @@ class HelixModel(unittest.TestCase):
             pw_uid = pw_gid = 0
             pw_dir = "/home/pi"
         with mock.patch("pwd.getpwnam", return_value=Pi()):
-            fu = load("flsun_updater", "flsun_updater.py")
+            fu = load("deltakit_updater", "deltakit_updater.py")
         releases = [{"tag_name": t, "prerelease": "-" in t, "assets": [
             {"name": "helixscreen-cc1.zip", "browser_download_url": t}]}
             for t in ("v1.1.4", "v1.2.0-alpha.8", "v1.2.0-alpha.5")]

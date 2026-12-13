@@ -4,7 +4,7 @@
 # HelixScreen replaces FLSun's stock screen; /etc/rc.local runs this script
 # when /home/pi/qt/qt_start contains 1. FLSun's own script is kept as
 # startboot.sh.flsun. To go back to the stock screen, set
-# helixscreen to no in flsun_plugins.cfg (or DISABLE_PLUGIN NAME=helixscreen).
+# helixscreen to no in deltakit_plugins.cfg (or DISABLE_PLUGIN NAME=helixscreen).
 
 HELIX_DIR=/home/pi/helixscreen
 

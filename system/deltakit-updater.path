@@ -2,9 +2,10 @@
 Description=Run the DeltaKit Updater when the plugin choices are saved
 
 [Path]
-PathChanged=/home/pi/printer_data/config/flsun_plugins.cfg
 PathChanged=/home/pi/printer_data/config/deltakit_plugins.cfg
-Unit=flsun_updater.service
+# The file's name before the DeltaKit rename, until the Updater moves it
+PathChanged=/home/pi/printer_data/config/flsun_plugins.cfg
+Unit=deltakit-updater.service
 
 [Install]
 WantedBy=multi-user.target

@@ -7,7 +7,7 @@
 
 # DeltaKit Updater (deltakit-updater)
 
-*Formerly FLSUN_Updater. Part of DeltaKit, the plugin family for the FLSun T1 and T1 Pro. Folder, plugin and macro names on the printer are unchanged.*
+*Formerly FLSUN_Updater. Part of DeltaKit, the plugin family for the FLSun T1 and T1 Pro. Since v0.11.0 its names on the printer are DeltaKit's too (`~/deltakit-updater`, `deltakit_plugins.cfg`, `logs/deltakit-updater.log`); a printer set up earlier moves to them by itself on its first run after the update, and the old names keep working.*
 
 > **Parts:** the printers, boards, readers and other gear that go with this project are listed at [projects.die-hard.net/gear](https://projects.die-hard.net/gear) (Amazon affiliate links).
 
@@ -171,8 +171,8 @@ SSH into the printer as `pi` (the default password is `1`), then:
 sudo ntpdate -u -b time.google.com
 curl -fsSL --cacert /etc/ssl/certs/ca-certificates.crt https://raw.githubusercontent.com/DIEHARDave/deltakit-updater/main/prepare.sh | bash
 cd ~
-git clone https://github.com/DIEHARDave/deltakit-updater.git FLSUN_Updater
-~/FLSUN_Updater/install.sh
+git clone https://github.com/DIEHARDave/deltakit-updater.git
+~/deltakit-updater/install.sh
 ```
 
 The first two commands set the clock and repair certificates and git so that `git clone` works. Don't use `timedatectl set-ntp true`: on this image it stops the time service rather than starting it.
@@ -183,12 +183,12 @@ The installer restarts Moonraker, and Klipper too unless a print is running (Kli
 
 ```sh
 cd ~
-git clone https://github.com/DIEHARDave/deltakit-updater.git FLSUN_Updater
+git clone https://github.com/DIEHARDave/deltakit-updater.git
 printf '#!/bin/sh
 echo flsun_123
 ' > ~/.pw && chmod 700 ~/.pw
-SUDO_ASKPASS=~/.pw nohup ~/FLSUN_Updater/install.sh > ~/klipper_logs/flsun_updater_install.log 2>&1 &
-tail -f ~/klipper_logs/flsun_updater_install.log
+SUDO_ASKPASS=~/.pw nohup ~/deltakit-updater/install.sh > ~/klipper_logs/deltakit-updater-install.log 2>&1 &
+tail -f ~/klipper_logs/deltakit-updater-install.log
 ```
 
 When the log ends with `Done.`, press Ctrl+C and remove the password file with `rm ~/.pw`.
@@ -210,7 +210,7 @@ ENABLE_PLUGIN NAME=flsun_timelapse
 DISABLE_PLUGIN NAME=flsun_timelapse
 ```
 
-The macros set the plugin to `yes` or `no` in **flsun_plugins.cfg**, which you can also edit directly in the config files:
+The macros set the plugin to `yes` or `no` in **deltakit_plugins.cfg**, which you can also edit directly in the config files:
 
 ```ini
 [plugins]
@@ -224,9 +224,9 @@ flsun_remote_screen: yes
 
 `[updates]` is what the window's Update buttons set. With `no`, the plugin's update manager entry is left out, or commented out with `#` if the plugin's own installer added it. With `yes`, the entry goes back as it was. Moonraker restarts after either change so the update manager sees it.
 
-When the file changes, the printer installs or removes plugins within a few seconds. If a print is running, it waits until the print finishes, because installers restart Klipper or the screen. Progress is logged in **logs/flsun_updater.log**. Plugins that were installed before DeltaKit Updater are detected and start as `yes`. Each `type: web` plugin also gets a section, such as `[helixscreen]`, with its release `channel` (`stable` or `beta`). For HelixScreen, the channel only picks the first install; after that it updates itself.
+When the file changes, the printer installs or removes plugins within a few seconds. If a print is running, it waits until the print finishes, because installers restart Klipper or the screen. Progress is logged in **logs/deltakit-updater.log**. Plugins that were installed before DeltaKit Updater are detected and start as `yes`. Each `type: web` plugin also gets a section, such as `[helixscreen]`, with its release `channel` (`stable` or `beta`). For HelixScreen, the channel only picks the first install; after that it updates itself.
 
-Installed plugins, DeltaKit Updater itself and Mainsail show up in the update manager (**Machine** page in Mainsail, **Settings → Software Updates** in Fluidd), where you update them as usual. When DeltaKit Updater updates and the list has new plugins, they're added to `flsun_plugins.cfg` set to `no`.
+Installed plugins, DeltaKit Updater itself and Mainsail show up in the update manager (**Machine** page in Mainsail, **Settings → Software Updates** in Fluidd), where you update them as usual. When DeltaKit Updater updates and the list has new plugins, they're added to `deltakit_plugins.cfg` set to `no`.
 
 ### Update all
 
@@ -256,15 +256,15 @@ WEB DEFAULT=fluidd     put Fluidd on port 80 (DEFAULT=mainsail puts Mainsail bac
 
 WEB opens a window that says which interface goes where; **OK** makes the change, **Cancel** leaves it. A few seconds after OK, reload the page with a hard refresh (**Ctrl+F5** on Windows and Linux, **Cmd+Shift+R** on a Mac), since a normal refresh may show the old interface from the browser's cache.
 
-The choice is saved as `port_80` in the `[web]` section of `flsun_plugins.cfg`, so you can also set it there. It stays after reboots and updates. Removing the `fluidd` plugin gives port 80 back to Mainsail.
+The choice is saved as `port_80` in the `[web]` section of `deltakit_plugins.cfg`, so you can also set it there. It stays after reboots and updates. Removing the `fluidd` plugin gives port 80 back to Mainsail.
 
-From SSH, `~/FLSUN_Updater/flsun_updater.py list` shows the plugins, and `sudo ~/FLSUN_Updater/flsun_updater.py run` applies `flsun_plugins.cfg` and runs the repairs.
+From SSH, `~/deltakit-updater/deltakit_updater.py list` shows the plugins, and `sudo ~/deltakit-updater/deltakit_updater.py run` applies `deltakit_plugins.cfg` and runs the repairs.
 
 ## Recovery from a USB stick
 
 If a plugin leaves the printer unreachable, for example with no Wi-Fi, a USB stick can turn it off without a network:
 
-1. Download [recovery/flsun_recovery.cfg](recovery/flsun_recovery.cfg) and copy it to the top folder of a FAT32 USB stick, keeping its name.
+1. Download [recovery/deltakit_recovery.cfg](recovery/deltakit_recovery.cfg) and copy it to the top folder of a FAT32 USB stick, keeping its name. (`flsun_recovery.cfg`, its name before the DeltaKit rename, works too.)
 2. Set the plugins to turn off to `no`. It turns off HelixScreen as it comes, which brings FLSun's stock screen back, along with its Wi-Fi setup. `all: no` turns off every plugin.
 
    ```ini
@@ -276,11 +276,11 @@ If a plugin leaves the printer unreachable, for example with no Wi-Fi, a USB sti
 
 On the V400, FLSun's own rule mounts the stick at `~/gcode_files/USB-Disk`. A udev rule that DeltaKit Updater adds (`/etc/udev/rules.d/99-flsun-updater-usb.rules`) starts the check, which waits up to 30 seconds for that mount. This hasn't been tried on a V400 yet.
 
-The plugins are removed as if you had set them to `no` in `flsun_plugins.cfg`, after any running print. The file is then renamed `flsun_recovery.done.cfg`, so it isn't applied again while the stick stays in, and `flsun_recovery.log` on the stick shows what happened. A recovery file only turns plugins off; turn them back on as usual once the printer is reachable.
+The plugins are removed as if you had set them to `no` in `deltakit_plugins.cfg`, after any running print. The file is then renamed `deltakit_recovery.done.cfg`, so it isn't applied again while the stick stays in, and `deltakit_recovery.log` on the stick shows what happened. A recovery file only turns plugins off; turn them back on as usual once the printer is reachable.
 
 ### Restoring a Klipper backup
 
-The same file can put back a backup of Klipper, for example FLSun's stock Klipper after an upgrade that went wrong. Copy the backup into a folder named `flsun_restore` on the stick, and add a `[restore]` section naming it:
+The same file can put back a backup of Klipper, for example FLSun's stock Klipper after an upgrade that went wrong. Copy the backup into a folder named `deltakit_restore` on the stick (`flsun_restore` next to a `flsun_recovery.cfg`), and add a `[restore]` section naming it:
 
 ```ini
 [restore]
@@ -288,9 +288,9 @@ klipper: klipper_stock
 ```
 
 ```
-flsun_recovery.cfg
-flsun_restore/klipper_stock.tar.gz
-flsun_restore/klipper_stock.tar.gz.sha256
+deltakit_recovery.cfg
+deltakit_restore/klipper_stock.tar.gz
+deltakit_restore/klipper_stock.tar.gz.sha256
 ```
 
 The backup is a `tar` archive made from `/`, with its SHA-256 beside it. After any running print, the printer checks the backup against its `.sha256`, then stops Klipper. It renames the files that the backup replaces to `<name>.pre_restore-<date>` (it doesn't delete them), unpacks the backup and restarts Klipper. Only Klipper's own files can be restored: Klipper and its Python environment, the printer config, `klipper.service` and the few files FLSun's Klipper keeps in `/home/pi`. The printer refuses a backup that holds anything else.
@@ -303,20 +303,39 @@ This works on printers whose DeltaKit Updater already has it, so update DeltaKit
 
 ## How it works
 
-- `flsun_updater.service` runs `flsun_updater.py run` as root at boot, after the clock is set. It also runs when `flsun_plugins.cfg` changes (`flsun_updater.path`) and when Moonraker updates DeltaKit Updater.
+- `deltakit-updater.service` runs `deltakit_updater.py run` as root at boot, after the clock is set. It also runs when `deltakit_plugins.cfg` changes (`deltakit-updater.path`) and when Moonraker updates DeltaKit Updater.
 - **`git_repo` plugins** are cloned into `path` as `pi`. If the repo has an `install.sh`, it runs; `uninstall.sh` runs on removal. FLSun's image asks `pi` for a password for `sudo`, so the updater allows passwordless `sudo` for `pi` only while those scripts run, and removes the rule afterwards.
-- **`type: web` plugins** are unpacked from the release zip named by `asset_name`. Updates from the update manager are downloaded by DeltaKit Updater's Moonraker component (`moonraker/flsun_plugins.py`) and installed as root by `flsun_updater_web.service`. A plugin can have a hook in `hooks/` for anything else; HelixScreen's switches the screen's boot script and restarts the screen.
-- Installed plugins' entries are copied into `flsun_updater_plugins.conf`, which `moonraker.conf` includes. An entry that the plugin's own installer already added isn't copied, because Moonraker won't start with a duplicate.
-- FLSun's udev rules mount USB sticks under `~/printer_data/gcodes` (`/etc/um`). A drop-in for those mount units starts `flsun_updater_usb.service` once a stick is mounted, at boot or later. It runs the same `flsun_updater.py run`, which first looks for `flsun_recovery.cfg` on each mounted stick.
-- The macros (`klipper/flsun_updater_macros.cfg`, included from `printer.cfg`) call Moonraker remote methods in the same component. Replies appear in the console, without needing Klipper's `[respond]`.
+- **`type: web` plugins** are unpacked from the release zip named by `asset_name`. Updates from the update manager are downloaded by DeltaKit Updater's Moonraker component (`moonraker/deltakit.py`, section `[deltakit]`) and installed as root by `deltakit-updater-web.service`. A plugin can have a hook in `hooks/` for anything else; HelixScreen's switches the screen's boot script and restarts the screen.
+- Installed plugins' entries are copied into `deltakit-updater-plugins.conf`, which `moonraker.conf` includes. An entry that the plugin's own installer already added isn't copied, because Moonraker won't start with a duplicate.
+- FLSun's udev rules mount USB sticks under `~/printer_data/gcodes` (`/etc/um`). A drop-in for those mount units starts `deltakit-updater-usb.service` once a stick is mounted, at boot or later. It runs the same `deltakit_updater.py run`, which first looks for `deltakit_recovery.cfg` on each mounted stick.
+- The macros (`klipper/deltakit-updater-macros.cfg`, included from `printer.cfg`) call Moonraker remote methods in the same component. Replies appear in the console, without needing Klipper's `[respond]`.
 
 Plugin installers run with full `sudo` rights, so every plugin is reviewed before it's listed. Updates to a listed plugin reach printers without another review, so only list repos whose maintainers you trust.
+
+## Names from before DeltaKit
+
+Until v0.11.0 the Updater was FLSUN_Updater on the printer too. Its first run after the update to v0.11.0 moves it to the DeltaKit names, without reinstalling anything:
+
+| Before | Now |
+| --- | --- |
+| `~/FLSUN_Updater` | `~/deltakit-updater` (a link is left at the old path) |
+| `flsun_updater.py` | `deltakit_updater.py` (the old name still starts it) |
+| `flsun_plugins.cfg` | `deltakit_plugins.cfg` (the old file keeps a note pointing there) |
+| `flsun_updater.conf`, `flsun_updater_plugins.conf` | `deltakit-updater.conf`, `deltakit-updater-plugins.conf` |
+| `[update_manager flsun_updater]` | `[update_manager deltakit-updater]` |
+| `flsun_updater.service`, `.path`, `_web`, `_usb` | `deltakit-updater.service`, `.path`, `-web`, `-usb` (`flsun_updater` still answers) |
+| Moonraker component `[flsun_plugins]` | `[deltakit]`; the `/server/flsun_plugins/` endpoints still answer |
+| `flsun_updater_macros.cfg` | `deltakit-updater-macros.cfg` (same macros) |
+| `logs/flsun_updater.log` | `logs/deltakit-updater.log` |
+| `flsun_recovery.cfg`, `flsun_restore` | `deltakit_recovery.cfg`, `deltakit_restore` (the old names still work) |
+
+Moonraker restarts once for the move, and Klipper once, after any running print, to load the macros from their new file.
 
 ## Uninstall
 
 ```sh
-~/FLSUN_Updater/uninstall.sh
-rm -rf ~/FLSUN_Updater
+~/deltakit-updater/uninstall.sh
+rm -rf ~/deltakit-updater
 ```
 
 Plugins stay installed. Disable them first if you want them removed. The uninstaller restarts Klipper, so don't run it during a print. The boot service that sets the clock stays, because the other plugins use it.

@@ -1,0 +1,12 @@
+[Unit]
+Description=DeltaKit Updater: install a release Moonraker downloaded
+
+[Service]
+# Started by the Updater's Moonraker component for type: web updates.
+Type=oneshot
+ExecStart=/usr/bin/python3 /home/pi/deltakit-updater/deltakit_updater.py web-apply
+
+[Install]
+# Only for its name before the DeltaKit rename, which the Moonraker
+# component starts until Moonraker restarts with the new one.
+Alias=flsun_updater_web.service

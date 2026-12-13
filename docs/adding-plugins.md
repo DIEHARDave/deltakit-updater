@@ -56,7 +56,7 @@ flsun_owner: root
 flsun_hook: helixscreen
 ```
 
-`asset_name` is the release file to install. It must be a zip of the folder's contents with a `release_info.json` at its root (`{"project_name", "project_owner", "version"}`), the same as Mainsail's and Fluidd's releases. Releases without that asset are skipped. Users can switch `channel` between `stable` and `beta` in `flsun_plugins.cfg`.
+`asset_name` is the release file to install. It must be a zip of the folder's contents with a `release_info.json` at its root (`{"project_name", "project_owner", "version"}`), the same as Mainsail's and Fluidd's releases. Releases without that asset are skipped. Users can switch `channel` between `stable` and `beta` in `deltakit_plugins.cfg`.
 
 An existing install whose `release_info.json` names the same repo is adopted rather than downloaded again.
 
@@ -66,9 +66,9 @@ Options starting with `deltakit_` or `flsun_` are read by DeltaKit Updater and n
 
 | Option | Meaning |
 | --- | --- |
-| `flsun_title` | Name shown in `flsun_plugins.cfg`. Defaults to `<name>`. |
-| `flsun_description` | One line shown in `flsun_plugins.cfg`. |
-| `flsun_retired` | `yes` for an archived plugin: it is listed only on printers where it is installed (or set to `yes`), so it can still be turned off there. Once it is removed, it disappears from `flsun_plugins.cfg` and the PLUGINS window. |
+| `flsun_title` | Name shown in `deltakit_plugins.cfg`. Defaults to `<name>`. |
+| `flsun_description` | One line shown in `deltakit_plugins.cfg`. |
+| `flsun_retired` | `yes` for an archived plugin: it is listed only on printers where it is installed (or set to `yes`), so it can still be turned off there. Once it is removed, it disappears from `deltakit_plugins.cfg` and the PLUGINS window. |
 | `flsun_install`, `flsun_uninstall` | `git_repo`: other script names, or `none`. Default `install.sh` and `uninstall.sh`, run when present. |
 | `flsun_owner` | `web`: `pi` (default) or `root`, the owner of the unpacked files. |
 | `flsun_hook` | `web`: a module in [hooks/](../hooks) that does the rest of the setup. It can define `post_extract(spec, old_root, new_root, log)`, called with the new release unpacked beside the old one (`old_root` may not exist on a first install); `after_install(spec, log)`, called after an install, update or rollback; `at_boot(spec, log)`, called on every run while installed; and `before_remove(spec, log)`. They run as root. |
@@ -80,8 +80,8 @@ Options starting with `deltakit_` or `flsun_` are read by DeltaKit Updater and n
 
 On a T1 Pro with DeltaKit Updater installed:
 
-1. Add the section to `~/FLSUN_Updater/extra_plugins.moonraker.conf`.
-2. Run `sudo ~/FLSUN_Updater/flsun_updater.py run`. The plugin appears in `LIST_PLUGINS`, disabled.
-3. Run `ENABLE_PLUGIN NAME=<name>`. Check `logs/flsun_updater.log`, and check that the plugin works and shows up in the update manager.
+1. Add the section to `~/deltakit-updater/extra_plugins.moonraker.conf`.
+2. Run `sudo ~/deltakit-updater/deltakit_updater.py run`. The plugin appears in `LIST_PLUGINS`, disabled.
+3. Run `ENABLE_PLUGIN NAME=<name>`. Check `logs/deltakit-updater.log`, and check that the plugin works and shows up in the update manager.
 4. Run `DISABLE_PLUGIN NAME=<name>`. Check that it was removed cleanly and that Moonraker still starts.
-5. Undo the local edit with `git -C ~/FLSUN_Updater checkout extra_plugins.moonraker.conf`, so that the update manager doesn't report the repo as modified.
+5. Undo the local edit with `git -C ~/deltakit-updater checkout extra_plugins.moonraker.conf`, so that the update manager doesn't report the repo as modified.

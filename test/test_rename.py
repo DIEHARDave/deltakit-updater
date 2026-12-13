@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The rename to DeltaKit, Phase 1: registry options as deltakit_* or
+"""The rename to DeltaKit. Phase 1: registry options as deltakit_* or
 flsun_*, plugins renamed on the printer (deltakit_former_name,
 deltakit_former_path) moved without a reinstall, the choices file under
 either name, and the Moonraker component's old names and endpoints.
@@ -29,14 +29,14 @@ FAKE_PI = pwd.struct_passwd(("pi", "x", _me.pw_uid, _me.pw_gid, "", HOME,
 def load_updater():
     with mock.patch("pwd.getpwnam", return_value=FAKE_PI):
         spec = importlib.util.spec_from_file_location(
-            "flsun_updater", os.path.join(REPO, "flsun_updater.py"))
+            "deltakit_updater", os.path.join(REPO, "deltakit_updater.py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     return module
 
 
 def load_component():
-    """moonraker/flsun_plugins.py with stand-ins for Moonraker's modules."""
+    """moonraker/deltakit.py with stand-ins for Moonraker's modules."""
     pkg = types.ModuleType("mrstub")
     pkg.__path__ = []
     um = types.ModuleType("mrstub.update_manager")
@@ -48,7 +48,7 @@ def load_component():
     for m in (pkg, um, common, net):
         sys.modules[m.__name__] = m
     spec = importlib.util.spec_from_file_location(
-        "mrstub.flsun_plugins", os.path.join(REPO, "moonraker", "flsun_plugins.py"))
+        "mrstub.deltakit", os.path.join(REPO, "moonraker", "deltakit.py"))
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -235,7 +235,12 @@ class Choices(Base):
             self.addCleanup(p.stop)
 
     def test_selection_file(self):
+        self.assertEqual(fu.selection_file(), fu.SELECTION_NEW)
+        self.write(fu.SELECTION_OLD, "[plugins]\n")
         self.assertEqual(fu.selection_file(), fu.SELECTION_OLD)
+        self.write(fu.SELECTION_OLD, fu.SELECTION_NOTE)
+        self.assertEqual(fu.selection_file(), fu.SELECTION_NEW)
+        self.write(fu.SELECTION_OLD, "[plugins]\n")
         self.write(fu.SELECTION_NEW, "")
         self.assertEqual(fu.selection_file(), fu.SELECTION_NEW)
 
@@ -337,7 +342,7 @@ class Component(unittest.TestCase):
             p = mock.patch.object(comp, name, value)
             p.start()
             self.addCleanup(p.stop)
-        self.c = comp.FlsunPlugins.__new__(comp.FlsunPlugins)
+        self.c = comp.DeltaKitPlugins.__new__(comp.DeltaKitPlugins)
 
     def test_former_names(self):
         self.assertEqual(comp.former_names(), {"flsun_foo": "deltakit-foo"})
@@ -373,8 +378,8 @@ class Component(unittest.TestCase):
         server.load_component.return_value = None
         config = mock.Mock()
         config.get_server.return_value = server
-        with mock.patch.object(comp.FlsunPlugins, "_register_endpoint") as ep:
-            comp.FlsunPlugins(config)
+        with mock.patch.object(comp.DeltaKitPlugins, "_register_endpoint") as ep:
+            comp.DeltaKitPlugins(config)
         paths = {c.args[0] for c in ep.call_args_list}
         for name in ("list", "set", "github"):
             self.assertIn("/server/deltakit/" + name, paths)

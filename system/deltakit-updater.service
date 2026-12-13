@@ -1,0 +1,16 @@
+[Unit]
+Description=DeltaKit Updater: system repairs and plugin installs
+Wants=network-online.target
+After=network-online.target flsun-timesync.service moonraker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/pi/deltakit-updater/deltakit_updater.py run
+# Moonraker restarts this service after updating the Updater. Let a run
+# that is installing a plugin finish; the new run waits for it.
+KillMode=none
+
+[Install]
+WantedBy=multi-user.target
+# Its name before the DeltaKit rename (FLSUN_Updater)
+Alias=flsun_updater.service

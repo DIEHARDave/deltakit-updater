@@ -92,30 +92,30 @@ class Sync(Base):
                       for c in fu.install_plugin.call_args_list)
 
     def test_t1_lists_both(self):
-        self.write(fu.SELECTION_OLD, "[plugins]\nanywhere: yes\nt1only: yes\n")
+        self.write(fu.SELECTION_NEW, "[plugins]\nanywhere: yes\nt1only: yes\n")
         fu.sync_plugins()
         self.assertEqual(self.installed(), ["anywhere", "t1only"])
 
     def test_v400_hides_and_refuses(self):
         self.write(V400_CFG, '"Flsun-V400"\n')
-        self.write(fu.SELECTION_OLD, "[plugins]\nanywhere: yes\nt1only: yes\n")
+        self.write(fu.SELECTION_NEW, "[plugins]\nanywhere: yes\nt1only: yes\n")
         fu.sync_plugins()
         self.assertEqual(self.installed(), ["anywhere"])
-        self.assertNotIn("t1only", self.read(fu.SELECTION_OLD))
+        self.assertNotIn("t1only", self.read(fu.SELECTION_NEW))
 
     def test_v400_new_file_lists_only_its_plugins(self):
         self.write(V400_CFG, '"Flsun-V400"\n')
         fu.sync_plugins()
-        text = self.read(fu.SELECTION_OLD)
+        text = self.read(fu.SELECTION_NEW)
         self.assertIn("\nanywhere: no\n", text)
         self.assertNotIn("t1only", text)
 
     def test_v400_installed_stays_listed_and_can_go(self):
         self.write(V400_CFG, '"Flsun-V400"\n')
         fu.save_state({"installed": {"t1only": {}}})
-        self.write(fu.SELECTION_OLD, "[plugins]\nt1only: no\n")
+        self.write(fu.SELECTION_NEW, "[plugins]\nt1only: no\n")
         fu.sync_plugins()
-        self.assertIn("\nt1only: no\n", self.read(fu.SELECTION_OLD))
+        self.assertIn("\nt1only: no\n", self.read(fu.SELECTION_NEW))
         removed = [c.args[0]["name"] for c in fu.remove_plugin.call_args_list]
         self.assertEqual(removed, ["t1only"])
 
@@ -128,7 +128,10 @@ class Units(Base):
         super().setUp()
         self.etc = os.path.join(HOME, "etc")
         units = [(u, self.etc + d, m) for u, d, m in fu.UNITS]
+        old = [self.etc + u for u in fu.UNITS_OLD]
         for p in (mock.patch.object(fu, "UNITS", units),
+                  mock.patch.object(fu, "UNITS_OLD", old),
+                  mock.patch.object(fu, "SELF_DIR", fu.REPO_DIR),
                   mock.patch.object(fu.subprocess, "call", return_value=0)):
             p.start()
             self.addCleanup(p.stop)
@@ -139,18 +142,19 @@ class Units(Base):
     def test_t1(self):
         fu.ensure_units()
         self.assertTrue(self.exists(
-            "/etc/systemd/system/usb-mount@.service.d/flsun_updater.conf"))
-        self.assertFalse(self.exists("/etc/udev/rules.d/99-flsun-updater-usb.rules"))
+            "/etc/systemd/system/usb-mount@.service.d/deltakit-updater.conf"))
+        self.assertFalse(self.exists("/etc/udev/rules.d/99-deltakit-updater-usb.rules"))
         calls = [c.args[0] for c in fu.subprocess.call.call_args_list]
-        self.assertNotIn(["udevadm", "control", "--reload"], calls)
+        self.assertNotIn(["systemctl", "enable", "-q", "deltakit-updater.service"],
+                         calls)  # is-enabled said yes (the mock)
 
     def test_v400(self):
         self.write(V400_CFG, '"Flsun-V400"\n')
         fu.ensure_units()
         self.assertFalse(self.exists(
-            "/etc/systemd/system/usb-mount@.service.d/flsun_updater.conf"))
-        self.assertTrue(self.exists("/etc/udev/rules.d/99-flsun-updater-usb.rules"))
-        self.assertTrue(self.exists("/etc/systemd/system/flsun_updater_usb.service"))
+            "/etc/systemd/system/usb-mount@.service.d/deltakit-updater.conf"))
+        self.assertTrue(self.exists("/etc/udev/rules.d/99-deltakit-updater-usb.rules"))
+        self.assertTrue(self.exists("/etc/systemd/system/deltakit-updater-usb.service"))
         calls = [c.args[0] for c in fu.subprocess.call.call_args_list]
         self.assertIn(["udevadm", "control", "--reload"], calls)
 
