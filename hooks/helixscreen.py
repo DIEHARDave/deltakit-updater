@@ -409,6 +409,41 @@ def _share_screen(log):
     _mark_shared()
 
 
+def _v400_enable_remote_screen(log):
+    """Turn on HelixScreen's own screen sharing (remote view and control), so
+    the V400's screen is reachable at http://<printer-ip>:7130. Unlike
+    _share_screen, this does not depend on FLSUN_RemoteScreen (the V400 has
+    none - its stock screen is KlipperScreen, not FLSun's Qt app). The marker
+    makes it one-time, so a later 'off' chosen on the screen is not undone.
+    Call with the screen stopped so HelixScreen doesn't save over it."""
+    if os.path.exists(SHARE_MARKER):
+        return
+    path = os.path.realpath(os.path.join(PD_HELIX, "settings.json"))
+    try:
+        with open(path) as f:
+            settings = json.load(f)
+    except (OSError, ValueError):
+        return  # not set up yet; HelixScreen's first run makes it
+    printers = settings.get("printers")
+    if not isinstance(printers, dict):
+        return
+    printer = printers.get(settings.get("active_printer_id") or "default")
+    if not isinstance(printer, dict):
+        return
+    share = printer.get("remote_screen")
+    if isinstance(share, dict) and share.get("enabled") and share.get("control"):
+        _mark_shared()  # already on
+        return
+    log("Turning on HelixScreen's screen sharing; the screen is at "
+        "http://<printer-ip>:7130")
+    printer["remote_screen"] = {"enabled": True, "control": True}
+    shutil.copy2(path, path + ".pre-screen-sharing")
+    with open(path + ".tmp", "w") as f:
+        json.dump(settings, f, indent=2)
+    os.replace(path + ".tmp", path)
+    _mark_shared()
+
+
 def _remote_screen_unit():
     """Copies FLSUN_RemoteScreen's service unit into place if it changed:
     older installs lack the exit status that keeps it stopped."""
@@ -884,6 +919,7 @@ def _v400_after_install(spec, log):
     _stop_screen(spec["abspath"])
     _link_user_config(spec["abspath"], log)
     _move_state(log)
+    _v400_enable_remote_screen(log)
     _own_pd()
     _start_screen(log)
 
@@ -899,6 +935,10 @@ def _v400_at_boot(spec, log):
         _stop_screen(spec["abspath"])
         _link_user_config(spec["abspath"], log)
         _move_state(log)
+        changed = True
+    if not os.path.exists(SHARE_MARKER):
+        _stop_screen(spec["abspath"])
+        _v400_enable_remote_screen(log)
         changed = True
     _own_pd()
     if changed:
