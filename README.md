@@ -21,13 +21,13 @@ Installs, updates and removes plugins for the **FLSun T1 Pro and T1** from Mains
 - **Pro-only features do nothing:** the T1 has no chamber light or other Pro extras, so the macros for them have nothing to switch. Nothing breaks.
 - **Flashing the mainboard works on a T1** (DeltaKit Klipper's [mcu/](https://github.com/DIEHARDave/deltakit-klipper/tree/main/mcu)), confirmed 2026-11-16. The T1's mainboard has no bootloader, unlike the T1 Pro's, so the same guided script (`sudo python3 ~/FLSUN_klipper/mcu/mcu_update.py`) detects it and uses a T1-specific path. After the flash, the ADXL345 and `MEASURING_RESONANCES` work as on the T1 Pro. See [DeltaKit Klipper's T1 notes](https://github.com/DIEHARDave/deltakit-klipper/blob/main/mcu/README.md#the-regular-t1-no-bootloader).
 
-The T1 and the T1 Pro run the same system image and report the same board (`cat /proc/device-tree/model` gives `Rockchip RV1126 EVB DDR3 V13 Board flsun` on both), so DeltaKit Updater can't tell them apart and doesn't need to.
+The T1 and the T1 Pro run the same system image and report the same board (`cat /proc/device-tree/model` gives `Rockchip RV1126 EVB DDR3 V13 Board flsun` on both; the chip itself is an RV1109, Rockchip's dual-core RV1126), so DeltaKit Updater can't tell them apart and doesn't need to.
 
 **If you have a T1, reports are welcome**, especially of a T1 rollback (not tried on real hardware yet), by [opening an issue](https://github.com/DIEHARDave/deltakit-updater/issues/new).
 
 ## The S1 and S1 Pro: EXPERIMENTAL
 
-**Nobody has run DeltaKit Updater on an S1 or S1 Pro yet.** The S1s have the T1's Linux board (Rockchip RV1126, Debian 10, Python 3.7, the same `/home/pi` layout), and their mainboards run the T1 Pro's and the regular T1's firmware. Nothing in DeltaKit Updater, DeltaKit Moonraker or DeltaKit Klipper checks for a T1, so they should install the same way. The S1 config for upstream Klipper is in [DeltaKit Klipper](https://github.com/DIEHARDave/deltakit-klipper#flsun-s1-and-s1-pro-experimental) from v0.2.0.
+**Nobody has run DeltaKit Updater on an S1 or S1 Pro yet.** The S1s have the same kind of Linux board as the T1 (Rockchip RV1126 family, armv7, Debian 10, Python 3.7, the same `/home/pi` layout), and their mainboards run the T1 Pro's and the regular T1's firmware. Nothing in DeltaKit Updater, DeltaKit Moonraker or DeltaKit Klipper checks for a T1, so they should install the same way. The S1 config for upstream Klipper is in [DeltaKit Klipper](https://github.com/DIEHARDave/deltakit-klipper#flsun-s1-and-s1-pro-experimental) from v0.2.0.
 
 If you try it on an S1:
 
