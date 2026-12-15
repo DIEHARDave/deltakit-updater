@@ -34,6 +34,19 @@ ExecStartPre=-/bin/chmod go-w /home/pi/helixscreen/config
 ExecStartPre=-/bin/sh -c 'if ! grep -Eqs "^HELIX_DISPLAY_BACKEND=.?fbdev" /home/pi/helixscreen/config/helixscreen.env; then for c in /dev/dri/card*; do [ -e "$$c" ] && exit 0; done; fi; for f in /sys/class/vtconsole/vtcon*/bind; do echo 0 > "$$f" 2>/dev/null || true; done'
 # Hide the console cursor as well, for a DRM backend and the moment before.
 ExecStartPre=-/bin/sh -c 'setterm --term linux --cursor off > /dev/tty1'
+# V400 panel fix: hide /dev/disp from HelixScreen. The pad's backlight is the
+# Allwinner disp PWM, and HelixScreen's Allwinner backlight backend opens
+# /dev/disp, sets brightness, then closes it. On this sun50iw10 BSP the disp
+# char device's release handler runs disp_lcd_disable on that close, powering
+# the LCD panel off (backlight PWM stays on, the framebuffer is intact, but the
+# panel goes dark). KlipperScreen never touches /dev/disp, so it is immune.
+# With /dev/disp inaccessible, HelixScreen's autodetect falls back to the
+# "None" backlight backend and never opens it, so the panel the kernel brought
+# up at boot stays on. The one cost is that brightness control is unavailable
+# (the panel stays at its boot PWM level). The DTB PD23/lcd0 pinctrl patch
+# (hooks/helixscreen.py) is the companion fix that lets the LCD survive the
+# pinctrl re-applies a boot does.
+InaccessiblePaths=/dev/disp
 WorkingDirectory=/home/pi/helixscreen
 ExecStart=/home/pi/helixscreen/bin/helix-launcher.sh
 KillMode=control-group

@@ -36,6 +36,12 @@ is installed and runs HelixScreen in its own helixscreen.service
 is enabled again. NetworkManager already manages Wi-Fi there, so Wi-Fi isn't
 switched. It takes the cc1 package from the same release as the S1, and the
 setup wizard runs.
+
+Two V400-only panel fixes go with it: a one-time device-tree patch that frees
+pin PD23 for the backlight (hooks/v400_dtb.py, applied by _patch_v400_dtb),
+and InaccessiblePaths=/dev/disp in helixscreen_v400.service so HelixScreen
+never disables the LCD through the Allwinner disp device. Both are explained
+where they live.
 """
 
 import json
@@ -848,7 +854,31 @@ def _keep_settings(spec, log):
     shutil.rmtree(STATE_DIR, ignore_errors=True)
 
 
+def _patch_v400_dtb(log):
+    """Remove pin PD23 from the lcd0 RGB24 pinctrl groups in the stored device
+    tree, so the LCD panel survives the pinctrl re-applies that a blank/unblank
+    or mode set triggers (see hooks/v400_dtb.py for the full story). One-time,
+    idempotent, and self-skipping; takes effect on the next reboot. A failure
+    leaves the DTB untouched (the module checks before it writes), so the worst
+    case is HelixScreen staying dark, not a pad that won't boot."""
+    try:
+        import importlib.util
+        path = os.path.join(HOOKS_DIR, "v400_dtb.py")
+        spec = importlib.util.spec_from_file_location("v400_dtb", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        disk = mod.emmc_disk()
+        if not disk:
+            log("V400 DTB patch: could not find the boot disk, skipping")
+            return
+        if mod.needs_patch(disk):
+            mod.patch(disk, log)
+    except Exception as e:
+        log("V400 DTB patch skipped: %s" % e)
+
+
 def _v400_after_install(spec, log):
+    _patch_v400_dtb(log)
     _install_unit(log)
     _klipperscreen(False, log)
     _stop_screen(spec["abspath"])
@@ -860,6 +890,7 @@ def _v400_after_install(spec, log):
 
 def _v400_at_boot(spec, log):
     _check_package(spec["abspath"], log)
+    _patch_v400_dtb(log)
     changed = _install_unit(log)
     # A FLSun update or a KIAUH run can turn KlipperScreen back on.
     changed = _klipperscreen(False, log) or changed
