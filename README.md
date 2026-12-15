@@ -11,7 +11,7 @@
 
 > **Parts:** the printers, boards, readers and other gear that go with this project are listed at [projects.die-hard.net/gear](https://projects.die-hard.net/gear) (Amazon affiliate links).
 
-Installs, updates and removes plugins for the **FLSun T1 Pro and T1** from Mainsail, Fluidd or a macro, and fixes the parts of FLSun's system image that stop updates from working. The **S1 and S1 Pro** are [EXPERIMENTAL](#the-s1-and-s1-pro-experimental), and so is the **V400** ([below](#the-v400-experimental)).
+Installs, updates and removes plugins from Mainsail, Fluidd or a macro, and fixes the parts of FLSun's system image that stop updates from working. **Both the FLSun T1 Pro and the regular (non-Pro) T1 are fully supported**, and the **FLSun V400 (Speeder Pad)** is [supported too, tested on a real V400](#the-v400-speeder-pad). The **S1 and S1 Pro** are still [EXPERIMENTAL](#the-s1-and-s1-pro-experimental).
 
 ## The regular T1 (not Pro): fully supported
 
@@ -38,16 +38,16 @@ If you try it on an S1:
 
 **Please report what you find**, problems or success, by [opening an issue](https://github.com/DIEHARDave/deltakit-updater/issues/new). Include the model (S1 or S1 Pro), FLSun's firmware version, the plugins you turned on and what happened. For Klipper problems, the [DeltaKit Klipper issues](https://github.com/DIEHARDave/deltakit-klipper/issues) are the better place, with `~/printer_data/logs/klippy.log`.
 
-## The V400: EXPERIMENTAL
+## The V400 (Speeder Pad)
 
-**Nobody has run DeltaKit Updater on a V400 yet.** The V400 support is built from FLSun's Speeder Pad image V1.4. The V400's mainboard runs the same firmware as the T1 Pro, but its Linux board is different:
+**Tested on a real V400.** DeltaKit Updater, DeltaKit Moonraker, DeltaKit Klipper and HelixScreen all run on a V400 (built from FLSun's Speeder Pad image V1.4), on FLSun's stock mainboard firmware. The V400's mainboard runs the same firmware as the T1 Pro, but its Linux board is different:
 
 - **The Speeder Pad** runs Ubuntu 20.04 on an Allwinner board, with KlipperScreen as its screen. DeltaKit Updater tells it apart by FLSun's `printername.cfg` (`Flsun-V400`).
-- **FLSun's older folder layout** (`~/klipper_config/printer_1`, `~/klipper_logs`, `~/gcode_files`) stays where it is. The installer makes `~/printer_data` out of links into it, shared with [DeltaKit Moonraker](https://github.com/DIEHARDave/deltakit-moonraker#flsun-v400-experimental) and [DeltaKit Klipper](https://github.com/DIEHARDave/deltakit-klipper#the-speeder-pads-folders). FLSun's factory reset, USB and printer-switch scripts keep working, and uninstalling the last DeltaKit part removes `~/printer_data` again.
-- **FLSun's 2022 Moonraker is too old** for DeltaKit Updater's Moonraker component, so the installer installs [DeltaKit Moonraker](https://github.com/DIEHARDave/deltakit-moonraker#flsun-v400-experimental) first. On the V400 that builds Python 3.13 on the printer: allow an hour or more.
+- **FLSun's older folder layout** (`~/klipper_config/printer_1`, `~/klipper_logs`, `~/gcode_files`) stays where it is. The installer makes `~/printer_data` out of links into it, shared with [DeltaKit Moonraker](https://github.com/DIEHARDave/deltakit-moonraker#flsun-v400-speeder-pad) and [DeltaKit Klipper](https://github.com/DIEHARDave/deltakit-klipper#the-speeder-pads-folders). FLSun's factory reset, USB and printer-switch scripts keep working, and uninstalling the last DeltaKit part removes `~/printer_data` again.
+- **FLSun's 2022 Moonraker is too old** for DeltaKit Updater's Moonraker component, so the installer installs [DeltaKit Moonraker](https://github.com/DIEHARDave/deltakit-moonraker#flsun-v400-speeder-pad) first. On the V400 that builds Python 3.13 on the printer: allow an hour or more.
 - **The clock and git fixes** below are for the T1's Debian 10 image. Ubuntu's own time service and git work, so they're skipped.
 
-**Only some plugins are offered on the V400:** `flsun_moonraker`, `flsun_klipper`, `flsun_theme`, `diehard-pushraker` and `helixscreen` ([HelixScreen on the V400](#helixscreen-on-the-v400-experimental)). The others depend on the T1's and S1's screen or system image, or haven't been checked on a V400 yet, so they aren't listed there. Each plugin's printers are in its `deltakit_models` option in [extra_plugins.moonraker.conf](extra_plugins.moonraker.conf).
+**Only some plugins are offered on the V400:** `flsun_moonraker`, `flsun_klipper`, `flsun_theme`, `diehard-pushraker` and `helixscreen` ([HelixScreen on the V400](#helixscreen-on-the-v400)). The others depend on the T1's and S1's screen or system image, or haven't been checked on a V400 yet, so they aren't listed there. Each plugin's printers are in its `deltakit_models` option in [extra_plugins.moonraker.conf](extra_plugins.moonraker.conf).
 
 [Recovery from a USB stick](#recovery-from-a-usb-stick) is set up for the V400 but hasn't been tried on one.
 
@@ -143,9 +143,14 @@ You lose what only FLSun's screen app does, such as its update screen. Turning `
 
 Please [report](https://github.com/DIEHARDave/deltakit-updater/issues/new) how it goes, with `/tmp/helixscreen-launcher.log`.
 
-### HelixScreen on the V400: EXPERIMENTAL
+### HelixScreen on the V400
 
-**Nobody has run this on a V400 yet.** It's built from FLSun's Speeder Pad image V1.4: a 1024x600 panel with a Goodix touch controller, and KlipperScreen as the screen.
+**Tested on a real V400.** It's set up for FLSun's Speeder Pad image V1.4: a 1024x600 panel with a Goodix touch controller, and KlipperScreen as the screen. Getting the panel to light up on the Speeder Pad's Allwinner display needs two fixes, which DeltaKit Updater applies for you at install and at every boot:
+
+- **Display device tree:** the stock device tree gives pin PD23 to both the backlight (pwm0) and the LCD's RGB24 output (lcd0), so the LCD can't claim its pins and the panel stays dark. DeltaKit Updater patches the device tree in place to drop PD23 from lcd0 (backed up first, to `~/v400-dtb-backup`).
+- **Backlight:** HelixScreen's Allwinner backlight backend turns the panel off again whenever it closes `/dev/disp`. The baked `helixscreen.service` hides `/dev/disp` from HelixScreen (`InaccessiblePaths=/dev/disp`), so the backend stays off and the panel keeps the brightness it boots with. (Trade-off: no software brightness control on the V400.)
+
+With both fixes, HelixScreen comes up and stays on across reboots, and its remote screen is reachable from a browser at `http://<printer-ip>:7130`. **Touch works without calibration.**
 
 - **Package:** the same one as on the S1 (`helixscreen-cc1.zip`, from v1.2.0-alpha.6 on, the first with fonts for 1024x600). HelixScreen's setup wizard runs at the first start.
 - **KlipperScreen is turned off, not removed.** HelixScreen runs in its own `helixscreen.service`, and `KlipperScreen.service` is disabled while HelixScreen is installed. If something turns KlipperScreen back on, the next DeltaKit Updater run turns it off again. Removing `helixscreen` turns KlipperScreen back on.
