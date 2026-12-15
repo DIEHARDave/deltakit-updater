@@ -53,6 +53,17 @@ If you try it on an S1:
 
 **Please report what you find**, problems or success, by [opening an issue](https://github.com/DIEHARDave/deltakit-updater/issues/new). Include the Speeder Pad image version (`#Vol:` at the top of FLSun's `printer.cfg`), the installer's output and what happened.
 
+### If you can't SSH into the Speeder Pad
+
+Installing needs SSH as `pi`. On a Speeder Pad whose password you don't have — a used V400 the previous owner changed, or one with SSH switched off — you can turn SSH back on from a USB stick, because FLSun's image runs an unsigned `update.bin` from the stick as root at boot. This is only for a printer you own.
+
+1. Download [**`update.bin`**](https://github.com/DIEHARDave/deltakit-updater/raw/main/tools/v400-ssh-enable/update.bin) and copy it to the top folder of a FAT32 USB stick. Keep the name exactly `update.bin`.
+2. Plug the stick into the Speeder Pad and turn the printer off and on.
+3. Wait about a minute. It writes a log to the stick and to `~/gcode_files/v400_update.log`.
+4. SSH in: `ssh pi@<printer-ip>` — the password is now `deltakit` (so is `root`'s).
+
+**Change the password right away** with `passwd` (and again as `root`), especially before the printer is on a network you don't trust: `update.bin` sets a known default password and turns on password SSH. Then remove the stick. What it runs is [`tools/v400-ssh-enable/update.sh`](tools/v400-ssh-enable/); it only enables SSH and sets that password, nothing else.
+
 ## What it fixes
 
 FLSun's system image can't reach GitHub as shipped, and its update manager can't update Mainsail. DeltaKit Updater fixes this at install and again at every boot:
@@ -184,7 +195,7 @@ The first two commands set the clock and repair certificates and git so that `gi
 
 The installer restarts Moonraker, and Klipper too unless a print is running (Klipper has to restart to load the plugin macros). Run it again after a FLSun firmware update.
 
-**On the V400**, skip the first two commands. The installer also installs DeltaKit Moonraker, which takes an hour or more and asks for `pi`'s password more than once. To run it unattended, with the password on FLSun's V1.4 image (`flsun_123`, from FLSun's own reset script; older images use `flsun`):
+**On the V400**, skip the first two commands. If you can't SSH in — a used pad whose password you don't have, or SSH turned off — [enable SSH first](#if-you-cant-ssh-into-the-speeder-pad). The installer also installs DeltaKit Moonraker, which takes an hour or more and asks for `pi`'s password more than once. To run it unattended, with the password on FLSun's V1.4 image (`flsun_123`, from FLSun's own reset script; older images use `flsun`):
 
 ```sh
 cd ~
