@@ -912,8 +912,51 @@ def _patch_v400_dtb(log):
         log("V400 DTB patch skipped: %s" % e)
 
 
+V400_SYSCTL_FILE = "/etc/sysctl.d/99-deltakit-disable-ipv6.conf"
+V400_SYSCTL_BODY = (
+    "# DeltaKit: the V400 image has no IPv6 default route, but DNS returns\n"
+    "# AAAA records; the statically-linked helix-screen tries IPv6 first and\n"
+    "# cannot fall back to IPv4, so its update, catalog and telemetry fetches\n"
+    "# fail (and so does uploading a debug bundle). Disable IPv6 so name\n"
+    "# resolution hands the screen reachable IPv4 addresses.\n"
+    "net.ipv6.conf.all.disable_ipv6=1\n"
+    "net.ipv6.conf.default.disable_ipv6=1\n"
+)
+
+
+def _v400_prefer_ipv4(log):
+    """Disable IPv6 on the V400 so the statically-linked helix-screen can reach
+    the internet. The image enables IPv6 and DNS returns AAAA records, but the
+    pad has no IPv6 default route; helix-screen connects to the IPv6 address it
+    resolved and never falls back to IPv4, so every direct HTTPS fetch (its
+    update check, HelixScreen's own plugin catalog, telemetry, debug-bundle
+    upload) fails. Idempotent: writes the sysctl drop-in once, then applies it
+    live by writing /proc/sys directly (no dependency on the sysctl binary)."""
+    try:
+        current = ""
+        if os.path.exists(V400_SYSCTL_FILE):
+            with open(V400_SYSCTL_FILE) as f:
+                current = f.read()
+        if current != V400_SYSCTL_BODY:
+            with open(V400_SYSCTL_FILE + ".tmp", "w") as f:
+                f.write(V400_SYSCTL_BODY)
+            os.chmod(V400_SYSCTL_FILE + ".tmp", 0o644)
+            os.replace(V400_SYSCTL_FILE + ".tmp", V400_SYSCTL_FILE)
+            log("V400: disabled IPv6 so the screen can reach the internet (%s)"
+                % V400_SYSCTL_FILE)
+        for key in ("all", "default"):
+            try:
+                with open("/proc/sys/net/ipv6/conf/%s/disable_ipv6" % key, "w") as f:
+                    f.write("1")
+            except OSError:
+                pass
+    except Exception as e:
+        log("V400 IPv6 disable skipped: %s" % e)
+
+
 def _v400_after_install(spec, log):
     _patch_v400_dtb(log)
+    _v400_prefer_ipv4(log)
     _install_unit(log)
     _klipperscreen(False, log)
     _stop_screen(spec["abspath"])
@@ -927,6 +970,7 @@ def _v400_after_install(spec, log):
 def _v400_at_boot(spec, log):
     _check_package(spec["abspath"], log)
     _patch_v400_dtb(log)
+    _v400_prefer_ipv4(log)
     changed = _install_unit(log)
     # A FLSun update or a KIAUH run can turn KlipperScreen back on.
     changed = _klipperscreen(False, log) or changed
