@@ -144,7 +144,7 @@ def _ensure_theme_preset(spec, log):
     for line in res.stdout.strip().splitlines():
         log("  | " + line)
     if res.returncode != 0:
-        log("WARNING: couldn't add FLSUN_theme's preset to Fluidd")
+        log("WARNING: couldn't add DeltaKit Theme's preset to Fluidd")
 
 
 # ------------------------------------------------------------ entry points

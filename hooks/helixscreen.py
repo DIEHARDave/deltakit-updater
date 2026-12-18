@@ -399,7 +399,7 @@ def _share_screen(log):
     share = printer.get("remote_screen")
     if not isinstance(share, dict):
         share = printer["remote_screen"] = {}
-    log("Turning on HelixScreen's screen sharing; FLSUN_RemoteScreen"
+    log("Turning on HelixScreen's screen sharing; DeltaKit Remote Screen"
         " hands /screen/ over to it")
     share["enabled"] = share["control"] = True
     shutil.copy2(path, path + ".pre-screen-sharing")
@@ -474,7 +474,7 @@ def _remote_screen(helix, log):
     enabled = subprocess.call(["systemctl", "is-enabled", "--quiet", unit],
                               stderr=subprocess.DEVNULL) == 0
     if helix and enabled:
-        log("Turning off FLSUN_RemoteScreen: HelixScreen shares the screen")
+        log("Turning off DeltaKit Remote Screen: HelixScreen shares the screen")
         subprocess.call(["systemctl", "disable", unit],
                         stderr=subprocess.DEVNULL)
         # A release from before this exits only once it knows HelixScreen.
@@ -486,7 +486,7 @@ def _remote_screen(helix, log):
             knows = False
         subprocess.call(["systemctl", "restart" if knows else "stop", unit])
     elif not helix and not enabled:
-        log("Turning FLSUN_RemoteScreen back on for FLSun's screen")
+        log("Turning DeltaKit Remote Screen back on for FLSun's screen")
         subprocess.call(["systemctl", "enable", unit],
                         stderr=subprocess.DEVNULL)
         subprocess.call(["systemctl", "restart", unit])
