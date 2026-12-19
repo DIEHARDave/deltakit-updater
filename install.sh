@@ -21,7 +21,11 @@ SERVICE="deltakit-updater"
 OLD_DIR="${HOME}/FLSUN_Updater"
 OLD_SERVICE="flsun_updater"
 MOONRAKER_DIR="${HOME}/moonraker"
-DELTAKIT_MOONRAKER_DIR="${HOME}/FLSUN_moonraker"
+DELTAKIT_MOONRAKER_DIR="${HOME}/deltakit-moonraker"
+# A clone from before the DeltaKit rename: reuse it in place (the Updater's
+# rename move renames the folder later, leaving a link).
+[ -d "${HOME}/FLSUN_moonraker/.git" ] && [ ! -e "$DELTAKIT_MOONRAKER_DIR" ] \
+    && DELTAKIT_MOONRAKER_DIR="${HOME}/FLSUN_moonraker"
 DELTAKIT_MOONRAKER_URL="https://github.com/DIEHARDave/deltakit-moonraker.git"
 
 msg() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
