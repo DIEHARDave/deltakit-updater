@@ -51,6 +51,8 @@ If you try it on an S1:
 
 [Recovery from a USB stick](#recovery-from-a-usb-stick) is set up for the V400 but hasn't been tried on one.
 
+**OrcaSlicer profile:** subscribe to the V400 printer profile set up for these plugins: **https://cloud.orcaslicer.com/b/447643b6f497**
+
 **Please report what you find**, problems or success, by [opening an issue](https://github.com/DIEHARDave/deltakit-updater/issues/new). Include the Speeder Pad image version (`#Vol:` at the top of FLSun's `printer.cfg`), the installer's output and what happened.
 
 ### If you can't SSH into the Speeder Pad
