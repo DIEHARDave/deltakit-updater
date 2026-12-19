@@ -699,6 +699,15 @@ def exclude_component():
     if out != lines:
         with open(MOONRAKER_GIT_EXCLUDE, "w", encoding="utf-8") as f:
             f.write("\n".join(out) + "\n")
+    # This runs as root: a file it created would be root's, and the
+    # Moonraker repo's owner (pi) then can't write to it (plugins' own
+    # installers add their lines as pi). Give it the folder's owner, which
+    # also mends a file an earlier version left as root's.
+    with contextlib.suppress(OSError):
+        owner = os.stat(info)
+        st = os.stat(MOONRAKER_GIT_EXCLUDE)
+        if (st.st_uid, st.st_gid) != (owner.st_uid, owner.st_gid):
+            os.chown(MOONRAKER_GIT_EXCLUDE, owner.st_uid, owner.st_gid)
 
 
 def replace_link(src, link):

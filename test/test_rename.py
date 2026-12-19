@@ -390,6 +390,57 @@ class Component(unittest.TestCase):
             self.assertIn("deltakit_" + name, methods)
 
 
+class MoonrakerExclude(Base):
+    """~/moonraker/.git/info/exclude: written as root, owned like its folder."""
+
+    def setUp(self):
+        super().setUp()
+        self.info = os.path.dirname(fu.MOONRAKER_GIT_EXCLUDE)
+        os.makedirs(self.info)
+
+    def owners(self, folder, file):
+        real = os.stat
+
+        def fake(path, *a, **kw):
+            st = real(path, *a, **kw)
+            uid, gid = folder if path == self.info else file \
+                if path == fu.MOONRAKER_GIT_EXCLUDE else (st.st_uid, st.st_gid)
+            return os.stat_result((st.st_mode, st.st_ino, st.st_dev,
+                                   st.st_nlink, uid, gid) + tuple(st)[6:])
+        return mock.patch.object(fu.os, "stat", side_effect=fake)
+
+    def test_lines(self):
+        self.write(fu.MOONRAKER_GIT_EXCLUDE,
+                   "# keep\n" + fu.COMPONENT_REL_OLD + "\n")
+        with mock.patch.object(fu.os, "chown"):
+            fu.exclude_component()
+        self.assertEqual(self.read(fu.MOONRAKER_GIT_EXCLUDE),
+                         "# keep\n" + fu.COMPONENT_REL + "\n")
+
+    def test_root_owned_file_gets_the_folders_owner(self):
+        # Already correct lines, but left as root's by an earlier version
+        self.write(fu.MOONRAKER_GIT_EXCLUDE, fu.COMPONENT_REL + "\n")
+        with self.owners((1000, 1000), (0, 0)), \
+                mock.patch.object(fu.os, "chown") as chown:
+            fu.exclude_component()
+        chown.assert_called_once_with(fu.MOONRAKER_GIT_EXCLUDE, 1000, 1000)
+
+    def test_new_file_gets_the_folders_owner(self):
+        with self.owners((1000, 1000), (0, 0)), \
+                mock.patch.object(fu.os, "chown") as chown:
+            fu.exclude_component()
+        self.assertEqual(self.read(fu.MOONRAKER_GIT_EXCLUDE),
+                         fu.COMPONENT_REL + "\n")
+        chown.assert_called_once_with(fu.MOONRAKER_GIT_EXCLUDE, 1000, 1000)
+
+    def test_same_owner_left_alone(self):
+        self.write(fu.MOONRAKER_GIT_EXCLUDE, fu.COMPONENT_REL + "\n")
+        with self.owners((1000, 1000), (1000, 1000)), \
+                mock.patch.object(fu.os, "chown") as chown:
+            fu.exclude_component()
+        chown.assert_not_called()
+
+
 if __name__ == "__main__":
     try:
         unittest.main()
