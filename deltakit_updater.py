@@ -93,6 +93,12 @@ COMPONENTS_DIR = os.path.join(HOME, "moonraker", "moonraker", "components")
 COMPONENT_LINK = os.path.join(COMPONENTS_DIR, "deltakit.py")
 COMPONENT_LINK_OLD = os.path.join(COMPONENTS_DIR, "flsun_plugins.py")
 COMPONENT_SECTION = "deltakit"
+# Moonraker's own repo warns about untracked source files. Keep the linked
+# component out of its git status via .git/info/exclude, and drop the entry for
+# the component's pre-rename name (flsun_plugins.py).
+MOONRAKER_GIT_EXCLUDE = os.path.join(HOME, "moonraker", ".git", "info", "exclude")
+COMPONENT_REL = "moonraker/components/deltakit.py"
+COMPONENT_REL_OLD = "moonraker/components/flsun_plugins.py"
 MACROS_SRC = os.path.join(REPO_DIR, "klipper", "deltakit-updater-macros.cfg")
 MACROS_LINK = os.path.join(CONFIG_DIR, "deltakit-updater-macros.cfg")
 MACROS_LINK_OLD = os.path.join(CONFIG_DIR, "flsun_updater_macros.cfg")
@@ -671,7 +677,28 @@ def ensure_component():
         os.remove(COMPONENT_LINK_OLD)
         log("Removed the Moonraker component's old name, flsun_plugins")
         changed = True
+    exclude_component()
     return changed
+
+
+def exclude_component():
+    """Keep the linked component out of Moonraker's own git status, so its
+    update_manager stops warning about an untracked source file. Also drops the
+    entry for the component's pre-rename name. No Moonraker restart needed."""
+    info = os.path.dirname(MOONRAKER_GIT_EXCLUDE)
+    if not os.path.isdir(info):
+        return
+    try:
+        with open(MOONRAKER_GIT_EXCLUDE, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        lines = []
+    out = [l for l in lines if l.strip() != COMPONENT_REL_OLD]
+    if COMPONENT_REL not in (l.strip() for l in out):
+        out.append(COMPONENT_REL)
+    if out != lines:
+        with open(MOONRAKER_GIT_EXCLUDE, "w", encoding="utf-8") as f:
+            f.write("\n".join(out) + "\n")
 
 
 def replace_link(src, link):
