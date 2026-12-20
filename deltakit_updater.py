@@ -104,6 +104,14 @@ MACROS_LINK = os.path.join(CONFIG_DIR, "deltakit-updater-macros.cfg")
 MACROS_LINK_OLD = os.path.join(CONFIG_DIR, "flsun_updater_macros.cfg")
 # Backups of config files the Updater changes.
 BACKUP_SUFFIX = ".deltakit-updater.bak"
+# The owner's own Moonraker settings, included as the last line of
+# moonraker.conf so they win. ensure_user_conf moves what DeltaKit and
+# FLSun didn't ship out of moonraker.conf into it. Zmod uses the same name.
+USER_CONF = os.path.join(CONFIG_DIR, "user.moonraker.conf")
+# moonraker.conf as it was before ensure_user_conf first moved anything.
+USER_CONF_BACKUP = MOONRAKER_CONF + ".before-user-conf"
+# FLSun's older layout (the V400): legacy_layout.sh writes this marker.
+LEGACY_MARKER = os.path.join(DATA_DIR, ".deltakit_legacy_layout")
 # Web clients that Moonraker updates by deleting and re-extracting the folder.
 WEB_CLIENTS = [os.path.join(HOME, "mainsail"), os.path.join(HOME, "fluidd")]
 # sudo ignores files in sudoers.d whose names contain a dot, so the temporary
@@ -1865,8 +1873,388 @@ def ensure_include():
     if any(line.strip() == include for line in text.splitlines()):
         return changed
     shutil.copy2(MOONRAKER_CONF, MOONRAKER_CONF + BACKUP_SUFFIX)
-    with open(MOONRAKER_CONF, "a") as f:
-        f.write("%s\n%s\n" % ("" if text.endswith("\n") else "\n", include))
+    write_if_changed(MOONRAKER_CONF, add_include(text, include))
+    return True
+
+
+# ------------------------------------------------ the owner's own settings
+#
+# moonraker.conf holds what FLSun shipped, what DeltaKit adds, and the
+# [include] lines plugin installers append. Everything else (Spoolman, extra
+# CORS domains, update entries added by hand) goes in user.moonraker.conf,
+# which nothing but its owner writes. Moonraker reads an [include] where it
+# stands, a later option overrides an earlier one, and a section may repeat
+# across files, so the user file is included last. Moonraker (FLSun's 2023
+# one too) stops at an [include] that matches no file, so the file is always
+# created first.
+
+ANY = None  # any value: FLSun's or DeltaKit's, not the owner's
+_T1_TRUSTED = ("10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16",
+               "172.16.0.0/12", "192.168.0.0/16", "FE80::/10", "::1/128")
+_T1_CORS = ("*.lan", "*.local", "*://localhost", "*://localhost:*",
+            "*://my.mainsail.xyz", "*://app.fluidd.xyz")
+_V400_TRUSTED = ("100.0.0.0/8",) + _T1_TRUSTED
+_V400_CORS = ("http://*.lan", "http://*.local", "https://my.mainsail.xyz",
+              "http://my.mainsail.xyz", "https://app.fluidd.xyz",
+              "http://app.fluidd.xyz")
+# The sections FLSun ships in moonraker.conf (T1 family, and the V400's older
+# file) plus the ones DeltaKit Moonraker adds. Per option: ANY, or the values
+# FLSun ships, the first one being the T1 family's and the last the V400's.
+# An option not listed, or with another value, is the owner's.
+CORE_SECTIONS = {
+    "server": {"host": ANY, "port": ANY, "klippy_uds_address": ANY,
+               "enable_debug_logging": ANY},
+    "authorization": {"trusted_clients": (_T1_TRUSTED, _V400_TRUSTED),
+                      "cors_domains": (_T1_CORS, _V400_CORS)},
+    "octoprint_compat": {},
+    "history": {},
+    "update_manager": {"channel": (("dev",),), "refresh_interval": ANY},
+    "update_manager mainsail": ANY,
+    "update_manager fluidd": ANY,
+    "update_manager KlipperScreen": ANY,
+    "database": ANY,
+    "file_manager": ANY,
+    "machine": ANY,
+    "timelapse": ANY,
+}
+# Sections that installers we don't control write into moonraker.conf, and
+# would write again: left where they are.
+INSTALLER_SECTIONS = ("pushraker", "helix_print", "update_manager helixscreen")
+USER_CONF_HEADER = """\
+# Your own Moonraker settings: Spoolman, extra CORS domains, update entries
+# you add, and anything else DeltaKit and FLSun don't ship.
+#
+# moonraker.conf includes this file on its last line, so what you set here
+# wins over moonraker.conf and the plugins' files. A section may also be in
+# moonraker.conf: name only the options you change. A list option (such as
+# cors_domains) replaces the whole list, so give all of its lines.
+#
+# Updates and plugin installs never change this file. The DeltaKit Updater
+# moved the settings you had added to moonraker.conf here.
+"""
+SECTION_RE = re.compile(r"^\s*\[([^]]+)\]")
+INLINE_COMMENT_RE = re.compile(r" +[#;]")
+
+
+def parse_conf(text):
+    """Moonraker's reading of a config file, line by line. Returns the
+    lines and a list of items in file order:
+      {"kind": "include", "name": path, "start": i, "end": i + 1}
+      {"kind": "section", "name": name, "start": i (attached comments
+       included), "header": i, "end": after its last option line,
+       "options": {option: (start, end)}}
+    Comment and blank lines after a section's last option are left out of
+    it."""
+    lines = text.splitlines(True)
+    items = []
+    cur = None
+    opt = None
+    opt_indent = -1
+    for i, raw in enumerate(lines):
+        if not raw.strip() or raw.lstrip()[0] in "#;":
+            continue
+        line = raw.rstrip("\r\n").expandtabs(4)
+        m = INLINE_COMMENT_RE.search(line)
+        if m:
+            line = line[:m.start()]
+        indent = len(line) - len(line.lstrip())
+        if opt is not None and opt_indent != -1 and indent > opt_indent:
+            cur["options"][opt] = (cur["options"][opt][0], i + 1)
+            cur["end"] = i + 1
+            continue
+        m = SECTION_RE.match(line)
+        if m:
+            opt = None
+            opt_indent = -1
+            name = m.group(1).strip()
+            start = i
+            while start > 0 and lines[start - 1].strip() \
+                    and lines[start - 1].lstrip()[0] in "#;":
+                start -= 1
+            if items and start < items[-1]["end"]:
+                start = i
+            if name.startswith("include "):
+                items.append({"kind": "include", "name": name[8:].strip(),
+                              "start": i, "header": i, "end": i + 1})
+                cur = None
+            else:
+                cur = {"kind": "section", "name": name, "start": start,
+                       "header": i, "end": i + 1, "options": {}}
+                items.append(cur)
+            continue
+        if cur is None:
+            continue
+        opt_indent = indent
+        opt = re.split(r"[:=]", line, maxsplit=1)[0].strip()
+        cur["options"][opt] = (i, i + 1)
+        cur["end"] = i + 1
+    return lines, items
+
+
+def option_value(lines, span):
+    """An option's value as a tuple of its non-empty lines."""
+    first = INLINE_COMMENT_RE.split(lines[span[0]].rstrip("\r\n"))[0]
+    first = (re.split(r"[:=]", first, maxsplit=1)[1]
+             if re.search(r"[:=]", first) else "")
+    values = [first.strip()]
+    for raw in lines[span[0] + 1:span[1]]:
+        if raw.strip() and raw.lstrip()[0] not in "#;":
+            values.append(INLINE_COMMENT_RE.split(raw.strip())[0].strip())
+    return tuple(v for v in values if v)
+
+
+def render_option(name, value):
+    if len(value) == 1:
+        return "%s: %s\n" % (name, value[0])
+    return "%s:\n%s" % (name, "".join("    %s\n" % v for v in value))
+
+
+def included_options(path, seen=None):
+    """(section, option) pairs that path and its includes set."""
+    seen = set() if seen is None else seen
+    real = os.path.realpath(path)
+    if real in seen:
+        return set()
+    seen.add(real)
+    try:
+        with open(path, errors="replace") as f:
+            lines, items = parse_conf(f.read())
+    except OSError:
+        return set()
+    found = set()
+    for item in items:
+        if item["kind"] == "include":
+            for p in include_paths(path, item["name"]):
+                found |= included_options(p, seen)
+        else:
+            found |= {(item["name"], o) for o in item["options"]}
+    return found
+
+
+def include_paths(conf, name):
+    base = os.path.dirname(conf)
+    pattern = name if name.startswith("/") else os.path.join(base, name)
+    return sorted(glob.glob(pattern))
+
+
+def is_user_include(item):
+    return (item["kind"] == "include"
+            and item["name"] == os.path.basename(USER_CONF))
+
+
+def add_include(text, include):
+    """text with the include line added: above the user file's include, so
+    that one stays last, else at the end."""
+    user = "[include %s]" % os.path.basename(USER_CONF)
+    lines = text.splitlines(True)
+    for i, line in enumerate(lines):
+        if line.strip() == user:
+            return "".join(lines[:i]) + include + "\n\n" + "".join(lines[i:])
+    return "%s%s\n%s\n" % (text, "" if text.endswith("\n") or not text
+                           else "\n", include)
+
+
+def default_value(section, option):
+    """The value FLSun ships for this printer, or None."""
+    spec = CORE_SECTIONS.get(section)
+    if not isinstance(spec, dict):
+        return None
+    values = spec.get(option)
+    if not values:
+        return None
+    return values[-1] if os.path.isfile(LEGACY_MARKER) else values[0]
+
+
+def is_core(section, option, value):
+    if section in INSTALLER_SECTIONS:
+        return True
+    if section not in CORE_SECTIONS:
+        return False
+    spec = CORE_SECTIONS[section]
+    if spec is ANY:
+        return True
+    if option not in spec:
+        return False
+    return spec[option] is ANY or value in spec[option]
+
+
+def split_user_settings(core_text, user_text, core_path):
+    """Moves the owner's settings from moonraker.conf to the user file.
+    Returns (core_text, user_text, moved): moved lists "[section] option"
+    strings. What Moonraker ends up with is unchanged:
+      - an option that a later include sets anyway is left alone (it never
+        counted);
+      - an option already in the user file keeps the user file's value, unless
+        moonraker.conf set it below the user file's include (then that one
+        counted, and replaces it);
+      - an option FLSun ships with another value goes back to FLSun's value,
+        the owner's going to the user file, which is read after it."""
+    lines, items = parse_conf(core_text)
+    # Without the include, the user file's settings never counted.
+    user_at = next((i for i, it in enumerate(items) if is_user_include(it)),
+                   -1)
+    moves = []        # (section, option, value lines, override)
+    whole = []        # (section, block text, override)
+    drop = set()      # line numbers removed from moonraker.conf
+    replace = {}      # line number -> replacement text
+    for n, item in enumerate(items):
+        if item["kind"] != "section":
+            continue
+        name = item["name"]
+        later = set()
+        for it in items[n + 1:]:
+            if it["kind"] == "include" and not is_user_include(it):
+                for p in include_paths(core_path, it["name"]):
+                    later |= included_options(p)
+        override = n > user_at
+        user_opts = []
+        for opt, span in item["options"].items():
+            value = option_value(lines, span)
+            if is_core(name, opt, value) or (name, opt) in later:
+                continue
+            user_opts.append((opt, span))
+        core_section = name in CORE_SECTIONS or name in INSTALLER_SECTIONS
+        if not user_opts and (core_section or item["options"]):
+            continue
+        if not core_section and len(user_opts) == len(item["options"]):
+            block = "".join(lines[item["start"]:item["end"]])
+            whole.append((name, block, item["options"].keys(), override))
+            drop.update(range(item["start"], item["end"]))
+            continue
+        for opt, span in user_opts:
+            moves.append((name, opt, "".join(lines[span[0]:span[1]]),
+                          override))
+            drop.update(range(span[0], span[1]))
+            default = default_value(name, opt)
+            if default:
+                replace[span[0]] = render_option(opt, default)
+    if not moves and not whole:
+        return core_text, user_text, []
+    out = []
+    for i, line in enumerate(lines):
+        if i in replace:
+            out.append(replace[i])
+        elif i not in drop:
+            out.append(line)
+    core_new = re.sub(r"\n{3,}", "\n\n", "".join(out))
+    user_new = user_text
+    moved = []
+    for name, block, opts, override in whole:
+        user_new, done = merge_section(user_new, name, block, override)
+        moved.extend("[%s] %s" % (name, o) for o in opts if o in done)
+        if not opts:
+            moved.append("[%s] (no options)" % name)
+    for name, opt, text, override in moves:
+        block = "[%s]\n%s" % (name, text)
+        user_new, done = merge_section(user_new, name, block, override)
+        moved.extend("[%s] %s" % (name, o) for o in done)
+    return core_new, user_new, moved
+
+
+def merge_section(user_text, name, block, override):
+    """Adds a section's block to the user file. If the user file has the
+    section already, each option is added to it, or (override) replaces the
+    user file's. Returns (text, options written)."""
+    blines, bitems = parse_conf(block)
+    section = next(it for it in bitems if it["kind"] == "section")
+    ulines, uitems = parse_conf(user_text)
+    target = next((it for it in uitems if it["kind"] == "section"
+                   and it["name"] == name), None)
+    if target is None:
+        text = user_text
+        if text and not text.endswith("\n"):
+            text += "\n"
+        if text:
+            text += "\n"
+        return text + block.rstrip("\n") + "\n", list(section["options"])
+    written = []
+    insert = []
+    replace = {}
+    for opt, span in section["options"].items():
+        opt_text = "".join(blines[span[0]:span[1]])
+        if opt in target["options"]:
+            if override:
+                replace[target["options"][opt]] = opt_text
+                written.append(opt)
+            continue
+        insert.append(opt_text)
+        written.append(opt)
+    out = []
+    for i, line in enumerate(ulines):
+        span = next((s for s in replace if s[0] == i), None)
+        if span is not None:
+            out.append(replace[span])
+        elif any(s[0] < i < s[1] for s in replace):
+            pass
+        else:
+            out.append(line)
+        if i == target["end"] - 1:
+            if not line.endswith("\n"):
+                out[-1] += "\n"
+            out.extend(insert)
+    return "".join(out), written
+
+
+def keep_user_include_last(text):
+    """text with [include user.moonraker.conf] after every other section
+    and include. Returns (text, changed)."""
+    include = "[include %s]" % os.path.basename(USER_CONF)
+    lines, items = parse_conf(text)
+    at = [i for i, it in enumerate(items) if is_user_include(it)]
+    if at and at[0] == len(items) - 1 and len(at) == 1:
+        return text, False
+    kept = [line for line in lines if line.strip() != include]
+    body = "".join(kept).rstrip("\n")
+    return "%s\n\n%s\n" % (body, include) if body else include + "\n", True
+
+
+def fix_user_conf():
+    global _moonraker_restart
+    if ensure_user_conf():
+        _moonraker_restart = True
+
+
+def ensure_user_conf():
+    """Creates user.moonraker.conf, keeps its include last in moonraker.conf
+    and moves the owner's settings there. Returns True if Moonraker's config
+    changed (it needs a restart)."""
+    if not os.path.isfile(MOONRAKER_CONF):
+        return False
+    with open(MOONRAKER_CONF) as f:
+        core = f.read()
+    if not os.path.isfile(USER_CONF):
+        write_if_changed(USER_CONF, USER_CONF_HEADER)
+        log("Created %s for your own Moonraker settings"
+            % os.path.basename(USER_CONF))
+    with open(USER_CONF) as f:
+        user = f.read()
+    # Split first: where the include stood decides which value counted.
+    new_core, new_user, moved = split_user_settings(core, user,
+                                                    MOONRAKER_CONF)
+    new_core, changed = keep_user_include_last(new_core)
+    if new_core == core and new_user == user:
+        return False
+    if print_state() in ("printing", "paused"):
+        log("A print is running; your Moonraker settings move after it")
+        return False
+    if not os.path.exists(USER_CONF_BACKUP):
+        shutil.copy2(MOONRAKER_CONF, USER_CONF_BACKUP)
+        give_to_user(USER_CONF_BACKUP)
+    shutil.copy2(MOONRAKER_CONF, MOONRAKER_CONF + BACKUP_SUFFIX)
+    # The user file first: a power cut in between leaves a setting in both
+    # files (the same value twice), never in neither.
+    write_if_changed(USER_CONF, new_user)
+    write_if_changed(MOONRAKER_CONF, new_core)
+    sections = {}
+    for m in moved:
+        sect, opt = m[1:].split("] ", 1)
+        sections.setdefault(sect, []).append(opt)
+    for sect, opts in sections.items():
+        log("Moved [%s] %s from moonraker.conf to %s"
+            % (sect, ", ".join(opts), os.path.basename(USER_CONF)))
+    if changed:
+        log("[include %s] is the last line of moonraker.conf"
+            % os.path.basename(USER_CONF))
     return True
 
 
@@ -2019,6 +2407,8 @@ def sync_plugins():
             log("Moonraker runs the previous Moonraker component")
             restart = True
     restart = ensure_include() or restart or _moonraker_restart
+    # Plugin installers append their includes below the user file's.
+    restart = ensure_user_conf() or restart
     if restart:
         restart_service("moonraker")
     if ensure_macros():
@@ -2339,7 +2729,7 @@ def cmd_run(_args):
     for step in (rename_self, fix_hosts, fix_failed_units, fix_certificates,
                  check_git, ensure_units, fix_web_clients, fix_nginx_logs,
                  fix_old_logs, fix_config_backups, fix_renamed_plugins,
-                 fix_renamed_repos, sync_plugins,
+                 fix_renamed_repos, fix_user_conf, sync_plugins,
                  fix_refresh_times):
         try:
             step()

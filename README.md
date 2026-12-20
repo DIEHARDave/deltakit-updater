@@ -280,6 +280,21 @@ The choice is saved as `port_80` in the `[web]` section of `deltakit_plugins.cfg
 
 From SSH, `~/deltakit-updater/deltakit_updater.py list` shows the plugins, and `sudo ~/deltakit-updater/deltakit_updater.py run` applies `deltakit_plugins.cfg` and runs the repairs.
 
+## Your own settings
+
+Put your own Moonraker settings in **`user.moonraker.conf`**, in the same folder as `moonraker.conf` (Mainsail: **Machine**, Fluidd: **Configuration**). That's the place for Spoolman, extra CORS domains, update entries you add yourself, and anything else DeltaKit and FLSun don't ship. Updates and plugin installs never change it.
+
+```ini
+[spoolman]
+server: http://192.168.1.50:7912
+```
+
+`moonraker.conf` includes `user.moonraker.conf` on its last line, so what you set there wins over `moonraker.conf` and the plugins' files. A section can be in both files: name only the options you change. A list option, such as `cors_domains` or `trusted_clients`, replaces the whole list, so copy all of its lines and add yours. Restart Moonraker after a change.
+
+`moonraker.conf` keeps only what FLSun ships, what DeltaKit adds and the plugins' `[include]` lines. At each run the Updater moves anything else out of it into `user.moonraker.conf`, so a setting added to `moonraker.conf` by hand ends up there too. It moves only while no print is running, keeps `moonraker.conf` as it was before the first move in `moonraker.conf.before-user-conf`, and leaves Moonraker with the same settings it had: an option set in both files keeps the value that counted. `[pushraker]` and HelixScreen's `[helix_print]` stay in `moonraker.conf`, because their installers write them there.
+
+For Klipper with DeltaKit Klipper, your own changes go in `printer_upstream.cfg`, below its `[include]` lines; the printer's own files under `flsun_klipper/` are replaced by updates. Some plugins have their own file for your settings, such as `lanetag_klipper_user.cfg`.
+
 ## Recovery from a USB stick
 
 If a plugin leaves the printer unreachable, for example with no Wi-Fi, a USB stick can turn it off without a network:
@@ -326,6 +341,7 @@ This works on printers whose DeltaKit Updater already has it, so update DeltaKit
 - `deltakit-updater.service` runs `deltakit_updater.py run` as root at boot, after the clock is set. It also runs when `deltakit_plugins.cfg` changes (`deltakit-updater.path`) and when Moonraker updates DeltaKit Updater.
 - **`git_repo` plugins** are cloned into `path` as `pi`. If the repo has an `install.sh`, it runs; `uninstall.sh` runs on removal. FLSun's image asks `pi` for a password for `sudo`, so the updater allows passwordless `sudo` for `pi` only while those scripts run, and removes the rule afterwards.
 - **`type: web` plugins** are unpacked from the release zip named by `asset_name`. Updates from the update manager are downloaded by DeltaKit Updater's Moonraker component (`moonraker/deltakit.py`, section `[deltakit]`) and installed as root by `deltakit-updater-web.service`. A plugin can have a hook in `hooks/` for anything else; HelixScreen's switches the screen's boot script and restarts the screen.
+- `moonraker.conf` includes `user.moonraker.conf` last ([Your own settings](#your-own-settings)). Each run moves that include back to the last line if an installer appended below it, and moves settings that DeltaKit and FLSun don't ship into it.
 - Installed plugins' entries are copied into `deltakit-updater-plugins.conf`, which `moonraker.conf` includes. An entry that the plugin's own installer already added isn't copied, because Moonraker won't start with a duplicate.
 - FLSun's udev rules mount USB sticks under `~/printer_data/gcodes` (`/etc/um`). A drop-in for those mount units starts `deltakit-updater-usb.service` once a stick is mounted, at boot or later. It runs the same `deltakit_updater.py run`, which first looks for `deltakit_recovery.cfg` on each mounted stick.
 - The macros (`klipper/deltakit-updater-macros.cfg`, included from `printer.cfg`) call Moonraker remote methods in the same component. Replies appear in the console, without needing Klipper's `[respond]`.
