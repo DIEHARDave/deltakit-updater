@@ -10,6 +10,8 @@
 *Formerly FLSUN_Updater. Part of DeltaKit, the plugin family for FLSun printers. Since v0.11.0 its names on the printer are DeltaKit's too (`~/deltakit-updater`, `deltakit_plugins.cfg`, `logs/deltakit-updater.log`); a printer set up earlier moves to them by itself on its first run after the update, and the old names keep working.*
 
 > **Parts:** the printers, boards, readers and other gear that go with this project are listed at [projects.die-hard.net/gear](https://projects.die-hard.net/gear) (Amazon affiliate links).
+>
+> **New here?** The [DeltaKit getting started guide](https://projects.die-hard.net/guides/deltakit-getting-started) shows what DeltaKit does for your FLSun printer and how to get going.
 
 Installs, updates and removes plugins from Mainsail, Fluidd or a macro, and fixes the parts of FLSun's system image that stop updates from working. **Both the FLSun T1 Pro and the regular (non-Pro) T1 are fully supported**, and the **FLSun V400 (Speeder Pad)** is [supported too, tested on a real V400](#the-v400-speeder-pad). The **S1 and S1 Pro** are still [EXPERIMENTAL](#the-s1-and-s1-pro-experimental).
 
