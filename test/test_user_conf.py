@@ -232,8 +232,7 @@ class UserConfTest(Base):
         self.assertEqual(self.last_header(core),
                          "[include user.moonraker.conf]")
         # Moved
-        for gone in ("[spoolman]", "[update_manager afc-software]",
-                     "[update_manager lanetag-hub-klipper]",
+        for gone in ("[spoolman]", "[update_manager lanetag-hub-klipper]",
                      "projects.example.net"):
             self.assertNotIn(gone, core)
             self.assertIn(gone, user)
@@ -244,6 +243,7 @@ class UserConfTest(Base):
         # Stayed
         for kept in ("[server]", "[update_manager mainsail]", "[pushraker]",
                      "[helix_print]", "trusted_clients:",
+                     "[update_manager afc-software]",
                      "[update_manager]\nchannel: dev",
                      "[include lanetag-klipper.conf]",
                      "#~ [update_manager helixscreen]"):
@@ -329,6 +329,42 @@ class UserConfTest(Base):
         self.assertIn("    http://app.fluidd.xyz\n\n[database]",
                       self.core())
         self.assertIn("http://my.host", self.user())
+
+    def test_installer_section_recorded_and_kept(self):
+        """A section an installer the Updater runs adds is that plugin's:
+        it stays in moonraker.conf, and is forgotten once its uninstaller
+        takes it away."""
+        self.write(fu.MOONRAKER_CONF, T1_CONF)
+        p = {"name": "deltakit-foo"}
+        state = fu.load_state()
+        with mock.patch.object(fu, "log"):
+            with fu.watch_conf(p, state):
+                self.write(fu.MOONRAKER_CONF, self.core()
+                           + "\n[foo_component]\nmode: fast\n")
+        self.assertEqual(fu.load_state()["conf_owners"],
+                         {"foo_component": "deltakit-foo"})
+        self.run_twice(self.core())
+        self.assertIn("[foo_component]\nmode: fast", self.core())
+        self.assertNotIn("foo_component", self.user())
+        # The uninstaller removes it; the record goes at the next run.
+        self.write(fu.MOONRAKER_CONF,
+                   self.core().replace("[foo_component]\nmode: fast\n", ""))
+        fu.ensure_user_conf()
+        self.assertEqual(fu.load_state()["conf_owners"], {})
+
+    def test_hand_added_section_still_moves(self):
+        """Nothing recorded: a section added outside the Updater's
+        installers is the owner's."""
+        self.write(fu.MOONRAKER_CONF, T1_CONF)
+        state = fu.load_state()
+        with mock.patch.object(fu, "log"):
+            with fu.watch_conf({"name": "deltakit-foo"}, state):
+                pass
+        self.assertNotIn("conf_owners", fu.load_state())
+        self.run_twice(T1_CONF.replace("[history]\n",
+                                       "[history]\n\n[power bed]\n"
+                                       "type: gpio\n"))
+        self.assertIn("[power bed]", self.user())
 
     def test_printing_waits(self):
         self.write(fu.MOONRAKER_CONF, T1_CONF)

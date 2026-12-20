@@ -1710,10 +1710,11 @@ def remove_web_plugin(p):
 
 def install_plugin(p, state, channel):
     log("Installing %s" % p["title"])
-    if p["kind"] == "web":
-        ok = install_web_plugin(p, state, channel)
-    else:
-        ok = install_git_plugin(p, state)
+    with watch_conf(p, state):
+        if p["kind"] == "web":
+            ok = install_web_plugin(p, state, channel)
+        else:
+            ok = install_git_plugin(p, state)
     if not ok:
         log("  %s was not installed; it will be tried again at the next "
             "run" % p["title"])
@@ -1725,7 +1726,9 @@ def install_plugin(p, state, channel):
 
 def remove_plugin(p, state):
     log("Removing %s" % p["title"])
-    ok = remove_web_plugin(p) if p["kind"] == "web" else remove_git_plugin(p)
+    with watch_conf(p, state):
+        ok = (remove_web_plugin(p) if p["kind"] == "web"
+              else remove_git_plugin(p))
     if not ok:
         log("  %s's uninstaller failed; leaving it in place" % p["title"])
         return
@@ -1917,9 +1920,13 @@ CORE_SECTIONS = {
     "machine": ANY,
     "timelapse": ANY,
 }
-# Sections that installers we don't control write into moonraker.conf, and
-# would write again: left where they are.
-INSTALLER_SECTIONS = ("pushraker", "helix_print", "update_manager helixscreen")
+# Sections that plugin installers write into moonraker.conf: left where they
+# are, so their uninstallers find them and their installers don't add them
+# again. watch_conf records the ones an installer the Updater runs adds
+# (state "conf_owners"); these are the ones written where it can't see, by
+# installs from before it recorded them or by updates Moonraker pulls.
+INSTALLER_SECTIONS = ("pushraker", "helix_print", "update_manager helixscreen",
+                      "update_manager afc-software")
 USER_CONF_HEADER = """\
 # Your own Moonraker settings: Spoolman, extra CORS domains, update entries
 # you add, and anything else DeltaKit and FLSun don't ship.
@@ -2065,8 +2072,41 @@ def default_value(section, option):
     return values[-1] if os.path.isfile(LEGACY_MARKER) else values[0]
 
 
-def is_core(section, option, value):
-    if section in INSTALLER_SECTIONS:
+def conf_sections(path=None):
+    """The section names in moonraker.conf (not its includes)."""
+    try:
+        with open(path or MOONRAKER_CONF, errors="replace") as f:
+            _lines, items = parse_conf(f.read())
+    except OSError:
+        return set()
+    return {it["name"] for it in items if it["kind"] == "section"}
+
+
+@contextlib.contextmanager
+def watch_conf(p, state):
+    """Records the sections that a plugin's installer, uninstaller or hook
+    adds to moonraker.conf as that plugin's (state "conf_owners")."""
+    before = conf_sections()
+    try:
+        yield
+    finally:
+        added = conf_sections() - before
+        if added:
+            owners = state.setdefault("conf_owners", {})
+            for name in sorted(added):
+                owners[name] = p["name"]
+                log("  [%s] in moonraker.conf is %s's" % (name, p["name"]))
+            save_state(state)
+
+
+def installer_sections(state=None):
+    """Sections left in moonraker.conf for the plugins' installers."""
+    state = load_state() if state is None else state
+    return set(INSTALLER_SECTIONS) | set(state.get("conf_owners", {}))
+
+
+def is_core(section, option, value, owned=()):
+    if section in INSTALLER_SECTIONS or section in owned:
         return True
     if section not in CORE_SECTIONS:
         return False
@@ -2078,7 +2118,7 @@ def is_core(section, option, value):
     return spec[option] is ANY or value in spec[option]
 
 
-def split_user_settings(core_text, user_text, core_path):
+def split_user_settings(core_text, user_text, core_path, owned=()):
     """Moves the owner's settings from moonraker.conf to the user file.
     Returns (core_text, user_text, moved): moved lists "[section] option"
     strings. What Moonraker ends up with is unchanged:
@@ -2110,10 +2150,11 @@ def split_user_settings(core_text, user_text, core_path):
         user_opts = []
         for opt, span in item["options"].items():
             value = option_value(lines, span)
-            if is_core(name, opt, value) or (name, opt) in later:
+            if is_core(name, opt, value, owned) or (name, opt) in later:
                 continue
             user_opts.append((opt, span))
-        core_section = name in CORE_SECTIONS or name in INSTALLER_SECTIONS
+        core_section = (name in CORE_SECTIONS or name in INSTALLER_SECTIONS
+                        or name in owned)
         if not user_opts and (core_section or item["options"]):
             continue
         if not core_section and len(user_opts) == len(item["options"]):
@@ -2228,9 +2269,18 @@ def ensure_user_conf():
             % os.path.basename(USER_CONF))
     with open(USER_CONF) as f:
         user = f.read()
+    state = load_state()
+    owners = state.get("conf_owners", {})
+    # An uninstaller took its section away: forget it.
+    present = conf_sections()
+    gone = [name for name in owners if name not in present]
+    if gone:
+        for name in gone:
+            owners.pop(name)
+        save_state(state)
     # Split first: where the include stood decides which value counted.
-    new_core, new_user, moved = split_user_settings(core, user,
-                                                    MOONRAKER_CONF)
+    new_core, new_user, moved = split_user_settings(
+        core, user, MOONRAKER_CONF, installer_sections(state))
     new_core, changed = keep_user_include_last(new_core)
     if new_core == core and new_user == user:
         return False
@@ -2395,7 +2445,8 @@ def sync_plugins():
     for p in plugins:
         if (p["kind"] == "web" and p not in todo
                 and is_installed(p, state)):
-            call_hook(p, "at_boot")
+            with watch_conf(p, state):
+                call_hook(p, "at_boot")
 
     restart = write_update_entries(plugins, state, channels, updates_off)
     restart = ensure_component() or restart
