@@ -280,6 +280,12 @@ The choice is saved as `port_80` in the `[web]` section of `deltakit_plugins.cfg
 
 From SSH, `~/deltakit-updater/deltakit_updater.py list` shows the plugins, and `sudo ~/deltakit-updater/deltakit_updater.py run` applies `deltakit_plugins.cfg` and runs the repairs.
 
+## The install log on the screen
+
+On the T1 Pro and the regular T1, the long installs show their progress on the printer's touchscreen: DeltaKit Moonraker and DeltaKit Klipper (installed or removed), and the Updater's own install from `install.sh`. While the log is up, the touchscreen (FLSun's or HelixScreen) is stopped and can't be used. When the install ends, the screen says **Done** (or that something went wrong) and comes back by itself after a few seconds. The same lines are in `logs/deltakit-updater.log`.
+
+To turn it off, set `log: no` in the `[screen]` section of `deltakit_plugins.cfg`. It isn't shown on the V400 or the S1s, or while FLSun's `monitor.service` is running, because that service would start the screen again over the log.
+
 ## Your own settings
 
 Put your own Moonraker settings in **`user.moonraker.conf`**, in the same folder as `moonraker.conf` (Mainsail: **Machine**, Fluidd: **Configuration**). That's the place for Spoolman, extra CORS domains, update entries you add yourself, and anything else DeltaKit and FLSun don't ship. Updates and plugin installs never change it.

@@ -28,6 +28,7 @@ Standard library only: the T1 Pro has Python 3.7 and no pip.
 """
 
 import argparse
+import atexit
 import configparser
 import contextlib
 import fcntl
@@ -228,6 +229,8 @@ _collect = None  # web-apply returns its log lines to Moonraker
 # Set by a step that changed Moonraker's config: sync_plugins restarts
 # Moonraker once for all of them (or cmd_run, if sync_plugins didn't).
 _moonraker_restart = False
+# The install log on the touchscreen (screen_log.ScreenLog), while one is up.
+_screen = None
 
 
 def log(msg):
@@ -238,6 +241,8 @@ def log(msg):
         _log_file.flush()
     if _collect is not None:
         _collect.append(msg)
+    if _screen is not None:
+        _screen.add(msg)
 
 
 def open_log():
@@ -879,6 +884,9 @@ def load_registry():
             # Listed only where it's installed (or chosen), so it can be
             # turned off there; hidden everywhere else.
             "retired": opt(o, "retired", "").strip().lower() in ("yes", "true", "1"),
+            # A long install (or removal): its log is shown on the
+            # touchscreen while it runs (see screen_log_shown).
+            "screen_log": opt(o, "screen_log", "").strip().lower() in ("yes", "true", "1"),
             # A retired plugin's successor: where the old one is on, the
             # next run removes it and installs this one instead.
             "replaced_by": opt(o, "replaced_by", "").strip() or None,
@@ -1080,8 +1088,24 @@ def read_web_port80():
     return value if value in WEB_UIS else WEB_UIS[0]
 
 
+def read_screen_log():
+    """deltakit_plugins.cfg's [screen] log: whether the long installs show
+    their log on the touchscreen (yes, the default) or not."""
+    selection = selection_file()
+    parser = configparser.ConfigParser(interpolation=None)
+    try:
+        parser.read(selection)
+        return parser.getboolean("screen", "log", fallback=True)
+    except configparser.Error:
+        return True
+    except ValueError:
+        log("%s: [screen] log must be yes or no; using yes"
+            % os.path.basename(selection))
+        return True
+
+
 def write_selection(plugins, choices, channels, updates_off=(),
-                    web_port80=WEB_UIS[0]):
+                    web_port80=WEB_UIS[0], screen_log=True):
     lines = [
         "# DeltaKit Updater: choose which plugins are installed on this printer.",
         "# Set a plugin to yes to install it or no to remove it, then save.",
@@ -1115,6 +1139,12 @@ def write_selection(plugins, choices, channels, updates_off=(),
         "# fluidd. The other one is at http://<printer-ip>:81 while the Fluidd",
         "# plugin is installed. The WEB macro swaps them.",
         "port_80: %s" % web_port80,
+        "",
+        "[screen]",
+        "# The touchscreen shows the log while a long install runs (DeltaKit",
+        "# Moonraker, DeltaKit Klipper, the Updater's own install) and goes",
+        "# back to normal when it's done: yes or no. T1 only.",
+        "log: %s" % ("yes" if screen_log else "no"),
         "",
     ]
     for p in plugins:
@@ -2374,6 +2404,60 @@ def macros_missing():
     return bool(missing)
 
 
+# ------------------------------------------------- install log on the screen
+
+def _screen_hook(plugins):
+    """The HelixScreen hook's functions that stop and start the T1's screen,
+    FLSun's or HelixScreen, and the HelixScreen folder they look for."""
+    helix = next((p for p in plugins if p["hook"] == "helixscreen"), None)
+    if helix is None:
+        return None, None
+    return load_hook(helix), helix["abspath"]
+
+
+def screen_log_shown(title, plugins=None):
+    """Puts the log on the touchscreen until screen_log_hidden. Only on the
+    T1, whose screen the HelixScreen hook knows how to stop and start, and
+    not where FLSun's monitor would start its screen again over the log.
+    Returns True if it is shown."""
+    global _screen
+    if _screen is not None or not read_screen_log():
+        return False
+    if printer_model() != "t1" or not os.path.exists("/dev/fb0"):
+        return False
+    if subprocess.call(["systemctl", "is-active", "--quiet",
+                        "monitor.service"]) == 0:
+        return False
+    try:
+        import screen_log
+        hook, helix_dir = _screen_hook(plugins or load_registry())
+    except Exception as e:
+        log("Install log not shown on the screen: %s" % e)
+        return False
+    if hook is None:
+        return False
+    screen = screen_log.ScreenLog(
+        "DeltaKit Updater: %s - don't turn the printer off" % title, log,
+        lambda: hook._stop_screen(helix_dir),
+        lambda: hook._start_screen(log))
+    if not screen.start():
+        return False
+    _screen = screen
+    # A run that ends some other way still gives the screen back.
+    atexit.register(screen_log_hidden, False)
+    log("Showing the install log on the screen")
+    return True
+
+
+def screen_log_hidden(ok=True):
+    global _screen
+    screen, _screen = _screen, None
+    if screen is not None:
+        screen.stop("Done. The screen comes back in a moment." if ok else
+                    "Something went wrong; see logs/deltakit-updater.log.",
+                    ok)
+
+
 def sync_plugins():
     plugins = load_registry()
     state = load_state()
@@ -2426,18 +2510,30 @@ def sync_plugins():
     apply_recovery(plugins, choices)
     updates_off = set(renamed.get(n, n) for n in read_updates_off())
     write_selection(plugins, choices, channels, updates_off,
-                    read_web_port80())
+                    read_web_port80(), read_screen_log())
 
     todo = [p for p in plugins if choices[p["name"]] != installed[p["name"]]
             or p["name"] in reinstall]
     if todo:
         wait_moonraker(300)
         wait_until_idle()
-        for p in todo:
-            if choices[p["name"]]:
-                install_plugin(p, state, channels.get(p["name"]))
-            else:
-                remove_plugin(p, state)
+        long_ones = [p for p in todo if p["screen_log"]]
+        # The HelixScreen hook stops and starts the screen itself.
+        shown = (long_ones and not any(p["hook"] == "helixscreen" for p in todo)
+                 and screen_log_shown(", ".join(
+                     ("Installing " if choices[p["name"]] else "Removing ")
+                     + p["title"] for p in long_ones), plugins))
+        try:
+            for p in todo:
+                if choices[p["name"]]:
+                    install_plugin(p, state, channels.get(p["name"]))
+                else:
+                    remove_plugin(p, state)
+        finally:
+            if shown:
+                screen_log_hidden(all(
+                    is_installed(p, state) == choices[p["name"]]
+                    for p in todo))
     else:
         log("Plugins match %s" % os.path.basename(selection_file()))
     # A FLSun firmware update can undo a hook's changes, e.g. the screen's
@@ -2768,6 +2864,8 @@ def cmd_run(_args):
     if _recovery:
         _collect = []  # written to the USB stick at the end
     log("DeltaKit Updater run started")
+    if getattr(_args, "screen_log", False):
+        screen_log_shown("Installing DeltaKit Updater")
     # Left behind if a run was killed part way.
     for path in (SUDOERS, SUDOERS_OLD):
         with contextlib.suppress(FileNotFoundError):
@@ -2791,6 +2889,7 @@ def cmd_run(_args):
         # before its restart.
         restart_service("moonraker")
     log("DeltaKit Updater run finished")
+    screen_log_hidden()
     if _recovery:
         finish_recovery()
 
@@ -2873,7 +2972,9 @@ def cmd_list(_args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command")
-    sub.add_parser("run", help="repair, then install or remove plugins")
+    run = sub.add_parser("run", help="repair, then install or remove plugins")
+    run.add_argument("--screen-log", action="store_true",
+                     help="show the whole run's log on the touchscreen")
     sub.add_parser("usb", help="wait for a USB stick to be mounted, then run")
     sub.add_parser("web-apply", help="install downloaded remote releases")
     sub.add_parser("list", help="show the plugins")

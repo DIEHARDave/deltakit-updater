@@ -148,7 +148,7 @@ sudo systemctl restart moonraker
 # The run also links the Moonraker component and the plugin macros, and
 # restarts Klipper to load the macros unless a print is running.
 msg "Running the updater"
-sudo /usr/bin/python3 "${REPO_DIR}/deltakit_updater.py" run
+sudo /usr/bin/python3 "${REPO_DIR}/deltakit_updater.py" run --screen-log
 
 msg "Done. Turn plugins on and off with ENABLE_PLUGIN NAME=<plugin> and"
 msg "DISABLE_PLUGIN NAME=<plugin> (LIST_PLUGINS shows them), or by editing"
