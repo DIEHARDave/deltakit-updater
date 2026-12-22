@@ -15,6 +15,7 @@ import base64
 import collections
 import fcntl
 import os
+import re
 import struct
 import threading
 import time
@@ -59,10 +60,17 @@ DONE_TEXT = (120, 220, 120)
 INTERVAL = 0.25
 
 
+# Lines shown in red: a failure, not a line that only mentions one ("FLSun's
+# /etc/monitor has a syntax error" is the updater fixing it, "the last check
+# failed or had the wrong time" is it checking again).
+_ERROR_START = re.compile(r"^\s*(error|fatal|warning|traceback|could not|couldn't)\b", re.I)
+_ERROR_IN = re.compile(r"\berror:|\bfailed\s*([:;(]|$)|was not installed|\brejected\b", re.I)
+_APT_ERROR = re.compile(r"^\s*E: ")
+
+
 def _is_error(line):
-    low = line.lower()
-    return ("error" in low or "failed" in low or "traceback" in low
-            or "was not installed" in low)
+    return bool(_ERROR_START.search(line) or _ERROR_IN.search(line)
+                or _APT_ERROR.search(line))
 
 
 class Framebuffer:
