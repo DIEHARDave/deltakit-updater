@@ -924,6 +924,9 @@ def load_state():
         except ValueError:
             break
     state.setdefault("installed", {})
+    # Plugins whose install failed: tried again at the next run (a clone
+    # left behind by a failed install doesn't count as installed).
+    state.setdefault("failed", {})
     return state
 
 
@@ -1010,6 +1013,8 @@ def release_info(root):
 def is_installed(p, state):
     if p["name"] in state["installed"]:
         return True
+    if p["name"] in state.get("failed", {}):
+        return False
     if p["kind"] == "web":
         # Installed by hand from the same project's release.
         info = release_info(p["abspath"]) or {}
@@ -1746,9 +1751,12 @@ def install_plugin(p, state, channel):
         else:
             ok = install_git_plugin(p, state)
     if not ok:
+        state.setdefault("failed", {})[p["name"]] = {"at": int(time.time())}
+        save_state(state)
         log("  %s was not installed; it will be tried again at the next "
             "run" % p["title"])
         return
+    state.setdefault("failed", {}).pop(p["name"], None)
     state["installed"][p["name"]] = {"installed_at": int(time.time())}
     save_state(state)
     log("  %s installed" % p["title"])
