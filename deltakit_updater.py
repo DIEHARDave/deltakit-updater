@@ -160,6 +160,10 @@ UNITS = [
      SYSTEMD + "/deltakit-updater-web.service", ()),
     ("deltakit-updater-usb.service",
      SYSTEMD + "/deltakit-updater-usb.service", ()),
+    # The status page of an upgrade on the touchscreen (screen_status.py).
+    ("deltakit-screen.service", SYSTEMD + "/deltakit-screen.service", ()),
+    ("deltakit-screen-boot.service",
+     SYSTEMD + "/deltakit-screen-boot.service", ()),
     # FLSun's mount units on the T1 and S1: usb-mount@ for a partition,
     # u-mount@ for a stick without a partition table.
     ("usb-mount-dropin.conf",
@@ -174,7 +178,8 @@ UNITS = [
 # Units kept enabled. The service and the web service also answer to their
 # names from before the DeltaKit rename (Alias= in their [Install]).
 UNITS_ENABLED = ("deltakit-updater.service", "deltakit-updater.path",
-                 "deltakit-updater-web.service")
+                 "deltakit-updater-web.service",
+                 "deltakit-screen-boot.service")
 # The units' files from before the DeltaKit rename, which ensure_units
 # removes. The old service may be the one running this; it is never
 # stopped, only disabled.

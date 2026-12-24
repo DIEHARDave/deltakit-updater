@@ -1,0 +1,8 @@
+[Unit]
+Description=DeltaKit: what an upgrade is doing, on the touchscreen
+# Started by the upgrade itself (screen_status.Status) and by
+# deltakit-screen-boot.service; it ends when the status page goes.
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/pi/deltakit-updater/screen_status.py serve

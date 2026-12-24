@@ -58,6 +58,9 @@ ERROR_TEXT = (255, 110, 100)
 DONE_TEXT = (120, 220, 120)
 # Redraws at most this often while lines come in.
 INTERVAL = 0.25
+# There while the log is up, with this process's ID: the status page of an
+# upgrade (screen_status.py) leaves the screen to the log meanwhile.
+MARKER = "/run/deltakit-screen/install-log"
 
 
 # Lines shown in red: a failure, not a line that only mentions one ("FLSun's
@@ -207,6 +210,12 @@ class ScreenLog:
             return False
         self._fb = fb
         self._painter = Painter(fb)
+        try:
+            os.makedirs(os.path.dirname(MARKER), exist_ok=True)
+            with open(MARKER, "w") as f:
+                f.write(str(os.getpid()))
+        except OSError:
+            pass
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
         self._dirty.set()
@@ -245,6 +254,10 @@ class ScreenLog:
         self._thread = None
         self._fb.close()
         self._fb = None
+        try:
+            os.remove(MARKER)
+        except OSError:
+            pass
         try:
             self._start_screen()
         except Exception as e:

@@ -286,6 +286,18 @@ On the T1 Pro and the regular T1, the long installs show their progress on the p
 
 To turn it off, set `log: no` in the `[screen]` section of `deltakit_plugins.cfg`. It isn't shown on the V400 or the S1s, or while FLSun's `monitor.service` is running, because that service would start the screen again over the log.
 
+## The upgrade status page on the screen
+
+On the T1 Pro and the regular T1, DeltaKit's upgrades show a status page on the touchscreen while they run: [DeltaKit Klipper](https://github.com/DIEHARDave/deltakit-klipper)'s mainboard firmware update and its switch between FLSun's Klipper and DeltaKit Klipper. The page always shows:
+
+- at the top, what is being upgraded and where it stands: **IN PROGRESS**, **WAITING**, **ACTION NEEDED**, **DONE** or **STOPPED**;
+- which Klipper the printer runs and which firmware its mainboard has, **DeltaKit** or **FLSun stock**;
+- the step, its progress bar, what you need to do at the printer, and the newest lines of the step's output.
+
+While a step runs, and while the printer waits for you to switch it off and on, the page stays up and the touchscreen can't be used. Between steps (for example while the update waits for an answer over SSH), tap the screen to get the printer's screen back. Until the update is finished or rolled back, the page comes back at every start, so a half-done update is never hidden. In normal use nothing extra is shown.
+
+The page isn't shown on the V400 or the S1s, or while FLSun's `monitor.service` is running.
+
 ## Your own settings
 
 Put your own Moonraker settings in **`user.moonraker.conf`**, in the same folder as `moonraker.conf` (Mainsail: **Machine**, Fluidd: **Configuration**). That's the place for Spoolman, extra CORS domains, update entries you add yourself, and anything else DeltaKit and FLSun don't ship. Updates and plugin installs never change it.
@@ -351,6 +363,7 @@ This works on printers whose DeltaKit Updater already has it, so update DeltaKit
 - Installed plugins' entries are copied into `deltakit-updater-plugins.conf`, which `moonraker.conf` includes. An entry that the plugin's own installer already added isn't copied, because Moonraker won't start with a duplicate.
 - FLSun's udev rules mount USB sticks under `~/printer_data/gcodes` (`/etc/um`). A drop-in for those mount units starts `deltakit-updater-usb.service` once a stick is mounted, at boot or later. It runs the same `deltakit_updater.py run`, which first looks for `deltakit_recovery.cfg` on each mounted stick.
 - The macros (`klipper/deltakit-updater-macros.cfg`, included from `printer.cfg`) call Moonraker remote methods in the same component. Replies appear in the console, without needing Klipper's `[respond]`.
+- The upgrade status page is `screen_status.py`. An upgrade writes its page to `/run/deltakit-screen/status.json` and starts `deltakit-screen.service`, which draws it on the framebuffer and stops the screen app meanwhile. An unfinished upgrade leaves a hook in `/etc/deltakit-screen.d/`, which `deltakit-screen-boot.service` runs at every start to put its page back.
 
 Plugin installers run with full `sudo` rights, so every plugin is reviewed before it's listed. Updates to a listed plugin reach printers without another review, so only list repos whose maintainers you trust.
 

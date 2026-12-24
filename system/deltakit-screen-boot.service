@@ -1,0 +1,14 @@
+[Unit]
+Description=DeltaKit: puts an unfinished upgrade back on the touchscreen
+# Runs the hooks in /etc/deltakit-screen.d, which an upgrade leaves while it
+# isn't finished (a mainboard update waiting for its power cycle, say). With
+# none there it ends at once.
+After=local-fs.target
+ConditionDirectoryNotEmpty=/etc/deltakit-screen.d
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /home/pi/deltakit-updater/screen_status.py boot
+
+[Install]
+WantedBy=multi-user.target
