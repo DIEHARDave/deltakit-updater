@@ -266,6 +266,19 @@ class WriterTests(unittest.TestCase):
         self.assertFalse(os.path.exists(
             os.path.join(ss.HOOK_DIR, "mainboard-update.json")))
 
+    def test_boot_hook_on_disk_before_returning(self):
+        """The power switch cuts the power right after the page that asks for
+        it: the hook's data and its directory entry are synced first (a new
+        file not yet flushed came back empty in the simulator)."""
+        real_fsync = os.fsync
+        with mock.patch.object(ss.os, "fsync", side_effect=real_fsync) as fsync:
+            self.assertTrue(ss.add_boot_hook("mainboard-update", ["x"]))
+            added = fsync.call_count
+            ss.remove_boot_hook("mainboard-update")
+        # the file, then the directory; the directory again after removing
+        self.assertEqual(added, 2)
+        self.assertEqual(fsync.call_count, 3)
+
     def test_cli_show_and_clear(self):
         ss.main(["show", "--title", "Klipper", "--heading", "Switching",
                  "--line", "a minute", "--pid", "42"])

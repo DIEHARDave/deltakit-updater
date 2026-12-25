@@ -303,17 +303,36 @@ def _start_service():
         pass
 
 
+def _sync_dir(path):
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
 def add_boot_hook(name, argv):
     """At every start until remove_boot_hook, run argv (which puts up the
-    page for an unfinished upgrade)."""
+    page for an unfinished upgrade). On the disk when this returns: the hook
+    is usually written just before the page that says to switch the printer
+    off, and the switch cuts the power at once (a new file not yet flushed
+    comes back empty)."""
     try:
         os.makedirs(HOOK_DIR, exist_ok=True)
         path = os.path.join(HOOK_DIR, name + ".json")
         tmp = path + ".tmp"
         with open(tmp, "w") as f:
             json.dump({"run": list(argv)}, f)
+            f.flush()
+            os.fsync(f.fileno())
         os.chmod(tmp, 0o644)
         os.replace(tmp, path)
+        _sync_dir(HOOK_DIR)
         return True
     except OSError:
         return False
@@ -321,6 +340,7 @@ def add_boot_hook(name, argv):
 
 def remove_boot_hook(name):
     _remove(os.path.join(HOOK_DIR, name + ".json"))
+    _sync_dir(HOOK_DIR)
 
 
 # --- What the printer runs --------------------------------------------------
