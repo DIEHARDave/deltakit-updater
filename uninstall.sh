@@ -73,7 +73,8 @@ fi
 
 # The flsun-timesync boot service is left in place on purpose: a correct
 # clock helps everything else on the printer too, and the other DeltaKit
-# plugins use the same service.
+# plugins use the same service. So is 11-deltakit-camera.rules, which lets a
+# camera work behind a USB hub.
 
 msg "Restarting Moonraker and Klipper"
 sudo systemctl restart moonraker

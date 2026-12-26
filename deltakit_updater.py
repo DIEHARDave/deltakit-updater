@@ -125,6 +125,10 @@ PUSHRAKER_SYNCS = tuple(
         ("diehard-pushraker", "platform", "flsun", "sync.sh"),
         ("pushraker", "platform", "flsun", "sync.sh"),
         ("FLSUN_pushraker", "sync.sh")))
+# FLSun's camera service waits for /dev/video9, which FLSun's rules make for a
+# camera on the printer's own USB ports. Ours do the same behind a USB hub.
+CAMERA_RULES = "/etc/udev/rules.d/10-video.rules"
+CAMERA_HUB_RULES = "/etc/udev/rules.d/11-deltakit-camera.rules"
 PLUGIN_INCLUDES_HEADER = """\
 # The [include] lines of plugins, for upstream Klipper (DeltaKit Klipper), which
 # reads them when the klipper service starts. The DeltaKit Updater and the
@@ -470,6 +474,48 @@ def fix_failed_units():
             f.writelines("# " + l if pi_driver.match(l) else l for l in lines)
         subprocess.call(["systemctl", "reset-failed", "systemd-modules-load.service"])
         subprocess.call(["systemctl", "restart", "systemd-modules-load.service"])
+
+
+def camera_hub_rules(text):
+    """FLSun's /dev/video9 rules, for hubs on the same ports: 3-1.3:1.0 is a
+    camera on port 3-1.3, 3-1.3.2:1.0 one on port 2 of a hub there. A camera
+    on the printer's own port keeps the name if there are two."""
+    ports = []
+    for line in text.splitlines():
+        port = re.search(r'KERNELS=="(\d+-[\d.]+):1\.0"', line)
+        if (port and not line.lstrip().startswith("#")
+                and 'SYMLINK+="video9"' in line and port.group(1) not in ports):
+            ports.append(port.group(1))
+    if not ports:
+        return ""
+    return ("# Written by the DeltaKit Updater: starts a camera that is plugged "
+            "into a USB\n# hub. FLSun's 10-video.rules only knows the printer's "
+            "own ports.\n" + "".join(
+                'SUBSYSTEM=="video4linux", ATTR{index}=="0", '
+                'KERNELS=="%s.*:1.0", MODE="0777", '
+                'OPTIONS+="link_priority=-10", SYMLINK+="video9"\n' % port
+                for port in ports))
+
+
+def fix_camera_hub():
+    try:
+        with open(CAMERA_RULES) as f:
+            rules = camera_hub_rules(f.read())
+    except FileNotFoundError:
+        return      # the V400
+    if not rules:
+        return
+    with contextlib.suppress(FileNotFoundError):
+        with open(CAMERA_HUB_RULES) as f:
+            if f.read() == rules:
+                return
+    log("Letting the camera work behind a USB hub (%s)" % CAMERA_HUB_RULES)
+    with open(CAMERA_HUB_RULES, "w") as f:
+        f.write(rules)
+    run(["udevadm", "control", "--reload"])
+    # For a camera that is plugged in now
+    run(["udevadm", "trigger", "--action=change",
+         "--subsystem-match=video4linux"])
 
 
 def fix_certificates():
@@ -3020,8 +3066,8 @@ def cmd_run(_args):
             apply_restore()
         except Exception:
             log("apply_restore failed:\n%s" % traceback.format_exc())
-    for step in (rename_self, fix_hosts, fix_failed_units, fix_certificates,
-                 check_git, ensure_units, fix_web_clients, fix_nginx_logs,
+    for step in (rename_self, fix_hosts, fix_failed_units, fix_camera_hub,
+                 fix_certificates, check_git, ensure_units, fix_web_clients, fix_nginx_logs,
                  fix_old_logs, fix_config_backups, fix_renamed_plugins,
                  fix_renamed_repos, fix_user_conf, sync_plugins,
                  fix_refresh_times):
