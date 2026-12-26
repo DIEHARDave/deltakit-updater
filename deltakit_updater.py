@@ -119,8 +119,12 @@ PLUGIN_INCLUDE_NAMES = (
     "pushraker.cfg", "pushraker.cf[g]")
 # pushraker checks its include at every boot. A version that doesn't know the
 # file would put the line back into printer.cfg and restart Klipper each time.
-PUSHRAKER_SYNC = os.path.join(HOME, "diehard-pushraker", "platform", "flsun",
-                              "sync.sh")
+# ~/pushraker is pushraker's own plugin, FLSUN_pushraker the retired one.
+PUSHRAKER_SYNCS = tuple(
+    os.path.join(HOME, *path) for path in (
+        ("diehard-pushraker", "platform", "flsun", "sync.sh"),
+        ("pushraker", "platform", "flsun", "sync.sh"),
+        ("FLSUN_pushraker", "sync.sh")))
 PLUGIN_INCLUDES_HEADER = """\
 # The [include] lines of plugins, for upstream Klipper (DeltaKit Klipper), which
 # reads them when the klipper service starts. The DeltaKit Updater and the
@@ -2448,8 +2452,8 @@ def ensure_plugin_includes():
 
     names = [n for n in PLUGIN_INCLUDE_NAMES
              if not n.startswith("pushraker.")
-             or not os.path.exists(PUSHRAKER_SYNC)
-             or file_mentions(PUSHRAKER_SYNC, os.path.basename(PLUGIN_INCLUDES))]
+             or all(file_mentions(sync, os.path.basename(PLUGIN_INCLUDES))
+                    for sync in PUSHRAKER_SYNCS if os.path.exists(sync))]
     new_stock, taken = take_klipper_includes(stock, names)
     if exists and not taken:
         return False

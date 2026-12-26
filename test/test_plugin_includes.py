@@ -80,13 +80,19 @@ class PluginIncludes(Base):
 
     def test_older_pushraker_keeps_its_line(self):
         self.upstream()
-        self.write(fu.PUSHRAKER_SYNC, "an older version")
-        fu.ensure_plugin_includes()
-        self.assertEqual(self.lines(), PLUGIN_LINES[:-1])
-        self.assertIn(PLUGIN_LINES[-1], self.read(fu.PRINTER_CFG))
-        self.write(fu.PUSHRAKER_SYNC, "deltakit_plugin_includes.cfg")
-        fu.ensure_plugin_includes()
-        self.assertEqual(self.lines(), PLUGIN_LINES)
+        # diehard-pushraker, pushraker's own plugin (~/pushraker), the old one
+        for sync in fu.PUSHRAKER_SYNCS:
+            with self.subTest(sync=sync):
+                self.write(fu.PRINTER_CFG, self.before)
+                if os.path.exists(fu.PLUGIN_INCLUDES):
+                    os.remove(fu.PLUGIN_INCLUDES)
+                self.write(sync, "an older version")
+                fu.ensure_plugin_includes()
+                self.assertEqual(self.lines(), PLUGIN_LINES[:-1])
+                self.assertIn(PLUGIN_LINES[-1], self.read(fu.PRINTER_CFG))
+                self.write(sync, "deltakit_plugin_includes.cfg")
+                fu.ensure_plugin_includes()
+                self.assertEqual(self.lines(), PLUGIN_LINES)
 
     def test_after_a_power_cut_and_an_older_installer(self):
         self.upstream()
