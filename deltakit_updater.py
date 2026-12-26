@@ -526,6 +526,18 @@ def fix_camera_hub():
          "--subsystem-match=video4linux"])
 
 
+def fix_moonraker_packages():
+    """Moonraker updates compile Python packages on the printer unless pip
+    has builds of them. DeltaKit Moonraker's installer sets that up; this
+    does it for printers where it was installed before it did."""
+    path = os.path.join(HOME, "deltakit-moonraker")
+    script = os.path.join(path, "keep_packages.sh")
+    if os.path.isfile(script) and not run_logged(
+            ["bash", script], cwd=path, as_user=True):
+        log("Could not set up Moonraker's prebuilt packages; trying again "
+            "at the next run")
+
+
 def fix_certificates():
     if glob.glob("/etc/ssl/certs/*.0"):
         return
@@ -3077,7 +3089,8 @@ def cmd_run(_args):
     for step in (rename_self, fix_hosts, fix_failed_units, fix_camera_hub,
                  fix_certificates, check_git, ensure_units, fix_web_clients, fix_nginx_logs,
                  fix_old_logs, fix_config_backups, fix_renamed_plugins,
-                 fix_renamed_repos, fix_user_conf, sync_plugins,
+                 fix_renamed_repos, fix_moonraker_packages, fix_user_conf,
+                 sync_plugins,
                  fix_refresh_times):
         try:
             step()
