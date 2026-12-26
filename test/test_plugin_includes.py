@@ -28,6 +28,7 @@ PLUGIN_LINES = ["[include deltakit-updater-macros.cfg]",
                 "[include flsun_macros/*.cfg]",
                 "[include lanetag_klipper.cfg]",
                 "[include printwarden.cfg]",
+                "[include deltakit-usbnic.cfg]",
                 "[include pushraker.cf[g]]"]
 
 

@@ -116,6 +116,7 @@ KLIPPER_CFG_SCRIPT = os.path.join(HOME, "deltakit-klipper", "scripts",
 PLUGIN_INCLUDE_NAMES = (
     "deltakit-updater-macros.cfg", "flsun_updater_macros.cfg",
     "flsun_macros/*.cfg", "lanetag_klipper.cfg", "printwarden.cfg",
+    "deltakit-usbnic.cfg",
     "pushraker.cfg", "pushraker.cf[g]")
 # pushraker checks its include at every boot. A version that doesn't know the
 # file would put the line back into printer.cfg and restart Klipper each time.
