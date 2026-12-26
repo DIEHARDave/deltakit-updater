@@ -2,12 +2,9 @@
 Description=Run the DeltaKit Updater when the plugin choices are saved
 
 [Path]
+# Only this file: with a second one that doesn't exist, systemd misses it when
+# the file is replaced, which is how Moonraker saves.
 PathChanged=/home/pi/printer_data/config/deltakit_plugins.cfg
-# The file's name before the DeltaKit rename, until the Updater moves it
-PathChanged=/home/pi/printer_data/config/flsun_plugins.cfg
-# On the V400 ~/printer_data/config is a link to this folder. A file that is
-# replaced there, as Moonraker does when saving, isn't seen through the link.
-PathChanged=/home/pi/klipper_config/printer_1/deltakit_plugins.cfg
 Unit=deltakit-updater.service
 
 [Install]
