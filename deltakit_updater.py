@@ -126,6 +126,7 @@ PUSHRAKER_SYNCS = tuple(
         ("diehard-pushraker", "platform", "flsun", "sync.sh"),
         ("pushraker", "platform", "flsun", "sync.sh"),
         ("FLSUN_pushraker", "sync.sh")))
+HOSTS = "/etc/hosts"
 # FLSun's camera service waits for /dev/video9, which FLSun's rules make for a
 # camera on the printer's own USB ports. Ours do the same behind a USB hub.
 CAMERA_RULES = "/etc/udev/rules.d/10-video.rules"
@@ -420,19 +421,25 @@ def restart_service(name):
 # ------------------------------------------------------------ system repairs
 
 def fix_hosts():
-    """sudo prints 'unable to resolve host' on every call without this."""
-    hostname = socket.gethostname()
-    with open("/etc/hosts") as f:
+    """sudo prints 'unable to resolve host' on every call without the
+    hostname. FLSun's V400 image has no localhost either: the name goes to
+    the network's DNS, which may answer with another machine, and timelapse
+    frames, fetched from http://localhost, stay empty."""
+    with open(HOSTS) as f:
         text = f.read()
+    names = set()
     for line in text.splitlines():
-        fields = line.split("#", 1)[0].split()
-        if hostname in fields[1:]:
-            return
-    log("Adding %s to /etc/hosts" % hostname)
-    with open("/etc/hosts", "a") as f:
+        names.update(line.split("#", 1)[0].split()[1:])
+    for address, name in (("127.0.0.1", "localhost"),
+                          ("127.0.1.1", socket.gethostname())):
+        if name in names:
+            continue
+        log("Adding %s to %s" % (name, HOSTS))
         if text and not text.endswith("\n"):
-            f.write("\n")
-        f.write("127.0.1.1\t%s\n" % hostname)
+            text += "\n"
+        text += "%s\t%s\n" % (address, name)
+        with open(HOSTS, "w") as f:
+            f.write(text)
 
 
 def fix_failed_units():
