@@ -103,6 +103,33 @@ COMPONENT_REL_OLD = "moonraker/components/flsun_plugins.py"
 MACROS_SRC = os.path.join(REPO_DIR, "klipper", "deltakit-updater-macros.cfg")
 MACROS_LINK = os.path.join(CONFIG_DIR, "deltakit-updater-macros.cfg")
 MACROS_LINK_OLD = os.path.join(CONFIG_DIR, "flsun_updater_macros.cfg")
+# The [include] lines of plugins, so printer.cfg stays as FLSun shipped it.
+# DeltaKit Klipper's config script copies them for upstream Klipper; a version
+# of it that can names this file. The plugins' installers use the file where
+# it exists. FLSun's own Klipper doesn't read it.
+PLUGIN_INCLUDES = os.path.join(CONFIG_DIR, "deltakit_plugin_includes.cfg")
+PLUGIN_INCLUDES_BACKUP = PRINTER_CFG + ".before-plugin-includes"
+KLIPPER_CFG_SCRIPT = os.path.join(HOME, "deltakit-klipper", "scripts",
+                                  "flsun_klipper_cfg.py")
+# What is moved there. [include timelapse.cfg] isn't: FLSun ships that line.
+# Any other include is the owner's.
+PLUGIN_INCLUDE_NAMES = (
+    "deltakit-updater-macros.cfg", "flsun_updater_macros.cfg",
+    "flsun_macros/*.cfg", "lanetag_klipper.cfg", "printwarden.cfg",
+    "pushraker.cfg", "pushraker.cf[g]")
+# pushraker checks its include at every boot. A version that doesn't know the
+# file would put the line back into printer.cfg and restart Klipper each time.
+PUSHRAKER_SYNC = os.path.join(HOME, "diehard-pushraker", "platform", "flsun",
+                              "sync.sh")
+PLUGIN_INCLUDES_HEADER = """\
+# The [include] lines of plugins, for upstream Klipper (DeltaKit Klipper), which
+# reads them when the klipper service starts. The DeltaKit Updater and the
+# plugins' installers write this file, so that printer.cfg stays as FLSun
+# shipped it. Your own includes and settings go in printer_upstream.cfg.
+
+"""
+SAVE_CONFIG_MARK = \
+    "#*# <---------------------- SAVE_CONFIG ---------------------->"
 # Backups of config files the Updater changes.
 BACKUP_SUFFIX = ".deltakit-updater.bak"
 # The owner's own Moonraker settings, included as the last line of
@@ -2351,10 +2378,116 @@ def ensure_user_conf():
     return True
 
 
+def file_mentions(path, text):
+    try:
+        with open(path, errors="replace") as f:
+            return text in f.read()
+    except OSError:
+        return False
+
+
+def add_klipper_includes(text, includes):
+    """text with the lines added, above SAVE_CONFIG's block, which must stay
+    last."""
+    block = "\n".join(includes) + "\n"
+    if SAVE_CONFIG_MARK in text:
+        head, tail = text.split(SAVE_CONFIG_MARK, 1)
+        return "%s\n\n%s\n%s%s" % (head.rstrip("\n"), block,
+                                   SAVE_CONFIG_MARK, tail)
+    return text + ("" if text.endswith("\n") or not text else "\n") + block
+
+
+def take_klipper_includes(text, names):
+    """(text without the [include] lines of names, those lines). Only the
+    config part: SAVE_CONFIG's block is left as it is."""
+    head, mark, tail = text.partition(SAVE_CONFIG_MARK)
+    patterns = [re.compile(INCLUDE_RE % re.escape(n)) for n in names]
+    kept, taken = [], []
+    for line in head.splitlines(True):
+        bare = line.rstrip("\n")
+        # An indented line belongs to the option above it.
+        if not line[:1].isspace() and any(p.match(bare) for p in patterns):
+            taken.append(bare)
+        else:
+            kept.append(line)
+    return "".join(kept) + mark + tail, taken
+
+
+def ensure_plugin_includes():
+    """Moves plugins' [include] lines from printer.cfg to PLUGIN_INCLUDES
+    while DeltaKit Klipper runs upstream Klipper, and back once DeltaKit
+    Klipper is gone. Returns True if Klipper has to restart: not after a move
+    there, since upstream Klipper gets the same includes either way."""
+    if not os.path.isfile(PRINTER_CFG):
+        return False
+    exists = os.path.isfile(PLUGIN_INCLUDES)
+    known = file_mentions(KLIPPER_CFG_SCRIPT, os.path.basename(PLUGIN_INCLUDES))
+    if known and not exists and not os.path.exists(FLSUN_KLIPPER_DROPIN):
+        return False    # FLSun's Klipper runs, and reads printer.cfg
+    if not known and not exists:
+        return False
+    with open(PRINTER_CFG) as f:
+        stock = f.read()
+    if not known:
+        # Nothing reads the file any more.
+        if print_state() in ("printing", "paused"):
+            log("A print is running; the plugins' includes move after it")
+            return False
+        with open(PLUGIN_INCLUDES) as f:
+            lines = [line.rstrip("\n") for line in f
+                     if line.startswith("[include ")]
+        have = set(line.strip() for line in stock.splitlines())
+        lines = [line for line in lines if line.strip() not in have]
+        if lines:
+            shutil.copy2(PRINTER_CFG, PRINTER_CFG + BACKUP_SUFFIX)
+            write_if_changed(PRINTER_CFG, add_klipper_includes(stock, lines))
+        os.remove(PLUGIN_INCLUDES)
+        log("DeltaKit Klipper is gone: the plugins' includes are back in "
+            "printer.cfg")
+        return bool(lines)
+
+    names = [n for n in PLUGIN_INCLUDE_NAMES
+             if not n.startswith("pushraker.")
+             or not os.path.exists(PUSHRAKER_SYNC)
+             or file_mentions(PUSHRAKER_SYNC, os.path.basename(PLUGIN_INCLUDES))]
+    new_stock, taken = take_klipper_includes(stock, names)
+    if exists and not taken:
+        return False
+    if print_state() in ("printing", "paused"):
+        log("A print is running; the plugins' includes move after it")
+        return False
+    if exists:
+        with open(PLUGIN_INCLUDES) as f:
+            text = f.read()
+    else:
+        text = PLUGIN_INCLUDES_HEADER
+    have = set(line.strip() for line in text.splitlines())
+    new = [line for line in taken if line.strip() not in have]
+    if taken and not os.path.exists(PLUGIN_INCLUDES_BACKUP):
+        shutil.copy2(PRINTER_CFG, PLUGIN_INCLUDES_BACKUP)
+        give_to_user(PLUGIN_INCLUDES_BACKUP)
+    # The new file first, and on the disk: a power cut in between leaves a
+    # line in both files (it counts once), never in neither.
+    write_if_changed(PLUGIN_INCLUDES,
+                     add_klipper_includes(text, new) if new else text)
+    if taken:
+        fd = os.open(PLUGIN_INCLUDES, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        write_if_changed(PRINTER_CFG, new_stock)
+        log("Moved %s from printer.cfg to %s"
+            % (", ".join(taken), os.path.basename(PLUGIN_INCLUDES)))
+    return False
+
+
 def ensure_macros():
     """Links the plugin macros into Klipper's config and includes them from
-    printer.cfg. Returns True if Klipper needs a restart to load them."""
-    printer_cfg = PRINTER_CFG
+    PLUGIN_INCLUDES where it is used, else from printer.cfg. Returns True if
+    Klipper needs a restart to load them."""
+    printer_cfg = PLUGIN_INCLUDES if os.path.isfile(PLUGIN_INCLUDES) \
+        else PRINTER_CFG
     changed = False
     if os.path.realpath(MACROS_LINK) != MACROS_SRC:
         replace_link(MACROS_SRC, MACROS_LINK)
@@ -2374,20 +2507,14 @@ def ensure_macros():
         text = f.read()
     if not any(line.strip() == include for line in text.splitlines()):
         shutil.copy2(printer_cfg, printer_cfg + BACKUP_SUFFIX)
-        # Above SAVE_CONFIG's block, which must stay last.
-        marker = "#*# <---------------------- SAVE_CONFIG ---------------------->"
-        if marker in text:
-            head, tail = text.split(marker, 1)
-            text = "%s%s\n\n%s%s" % (head.rstrip("\n") + "\n\n", include,
-                                     marker, tail)
-        else:
-            text = "%s%s\n" % (text if text.endswith("\n") else text + "\n",
-                               include)
-        with open(printer_cfg, "w") as f:
-            f.write(text)
-        give_to_user(printer_cfg)
-        log("Added the plugin macros to printer.cfg")
+        write_if_changed(printer_cfg, add_klipper_includes(text, [include]))
+        log("Added the plugin macros to %s" % os.path.basename(printer_cfg))
         changed = True
+    if printer_cfg == PLUGIN_INCLUDES \
+            and not os.path.exists(FLSUN_KLIPPER_DROPIN):
+        # Switched back to FLSun's Klipper, which doesn't read the file: a
+        # restart wouldn't load them.
+        return False
     return changed or macros_missing()
 
 
@@ -2571,7 +2698,8 @@ def sync_plugins():
     restart = ensure_user_conf() or restart
     if restart:
         restart_service("moonraker")
-    if ensure_macros():
+    moved_back = ensure_plugin_includes()
+    if ensure_macros() or moved_back:
         if print_state() in ("printing", "paused"):
             log("The plugin macros load at Klipper's next restart")
         else:

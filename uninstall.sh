@@ -45,8 +45,11 @@ for conf in deltakit-updater-plugins.conf flsun_updater_plugins.conf; do
 done
 
 msg "Removing the plugin macros"
-sed -i -e '/^\[include deltakit-updater-macros\.cfg\]/d' \
-    -e '/^\[include flsun_updater_macros\.cfg\]/d' "${CONFIG_DIR}/printer.cfg"
+for cfg in printer.cfg deltakit_plugin_includes.cfg; do
+    [ -f "${CONFIG_DIR}/${cfg}" ] || continue
+    sed -i -e '/^\[include deltakit-updater-macros\.cfg\]/d' \
+        -e '/^\[include flsun_updater_macros\.cfg\]/d' "${CONFIG_DIR}/${cfg}"
+done
 rm -f "${CONFIG_DIR}/deltakit-updater-macros.cfg" "${CONFIG_DIR}/flsun_updater_macros.cfg"
 
 msg "Removing the Moonraker component"
