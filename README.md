@@ -51,6 +51,8 @@ If you try it on an S1:
 
 **Only some plugins are offered on the V400:** `deltakit-moonraker`, `deltakit-klipper`, `flsun_theme`, `deltakit-timelapse`, `diehard-pushraker` and `helixscreen` ([HelixScreen on the V400](#helixscreen-on-the-v400)). The others depend on the T1's and S1's screen or system image, or haven't been checked on a V400 yet, so they aren't listed there. Each plugin's printers are in its `deltakit_models` option in [extra_plugins.moonraker.conf](extra_plugins.moonraker.conf).
 
+**FLSun's Super Racer isn't supported yet,** nor are the Speeder Pad's other printers. The installer stops on them before changing anything. If yours is a V400 and is refused, run it as `FLSUN_KLIPPER_MODEL=v400 ~/deltakit-updater/install.sh`.
+
 [Recovery from a USB stick](#recovery-from-a-usb-stick) is set up for the V400 but hasn't been tried on one.
 
 **OrcaSlicer profile:** subscribe to the V400 printer profile set up for these plugins: **https://cloud.orcaslicer.com/b/447643b6f497**
