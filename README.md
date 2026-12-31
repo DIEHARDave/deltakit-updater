@@ -34,7 +34,7 @@ The T1 and the T1 Pro run the same system image and report the same board (`cat 
 If you try it on an S1:
 
 - **Start with only `deltakit-moonraker` and `deltakit-klipper`.** Turn on other plugins once those work.
-- **Leave `flsun_macros` off.** DeltaKit Macros can be installed on the S1s, but doesn't handle their second bed zone yet. Its `PID_BED` would replace the S1's, which tunes both bed zones. Its `PRINT_START` and `PRINT_END` don't know about the S1's second bed zone.
+- **`flsun_macros`:** update DeltaKit Macros to its newest version before you run `PID_BED`: v0.2.2 and older tune only the inner bed zone, newer ones tune both. `PRINT_START` and `PRINT_END` heat and cool both zones. Checked offline only, not on an S1.
 - **The other plugins** haven't been checked against the S1. The ones that run only on the Linux board (timelapse, remote screen, theme, Fluidd, diehard-pushraker) should work as on the T1. DeltaKit AFC hasn't been looked at for the S1.
 - **HelixScreen** is set up for the S1's 1024x600 screen, from FLSun's firmware files only: see [HelixScreen on the S1](#helixscreen-on-the-s1-and-s1-pro-experimental). Try it last, with ssh working first.
 
