@@ -13,7 +13,7 @@
 >
 > **New here?** The [DeltaKit getting started guide](https://projects.die-hard.net/guides/deltakit-getting-started) shows what DeltaKit does for your FLSun printer and how to get going.
 
-Installs, updates and removes plugins from Mainsail, Fluidd or a macro, and fixes the parts of FLSun's system image that stop updates from working. **Both the FLSun T1 Pro and the regular (non-Pro) T1 are fully supported**, and the **FLSun V400 (Speeder Pad)** is [supported too, tested on a real V400](#the-v400-speeder-pad). The **S1 and S1 Pro** are still [EXPERIMENTAL](#the-s1-and-s1-pro-experimental).
+Installs, updates and removes plugins for the **FLSun T1, S1 and V400** from Mainsail, Fluidd or a macro, and fixes the parts of FLSun's system image that stop updates from working. **Both the FLSun T1 Pro and the regular (non-Pro) T1 are fully supported**, and the **FLSun V400 (Speeder Pad)** is [supported too, tested on a real V400](#the-v400-speeder-pad). The **S1 and S1 Pro** are still [EXPERIMENTAL](#the-s1-and-s1-pro-experimental).
 
 ## The regular T1 (not Pro): fully supported
 
@@ -34,7 +34,7 @@ The T1 and the T1 Pro run the same system image and report the same board (`cat 
 If you try it on an S1:
 
 - **Start with only `deltakit-moonraker` and `deltakit-klipper`.** Turn on other plugins once those work.
-- **Leave `flsun_macros` off.** DeltaKit Macros was written for the T1. Its `PID_BED` would replace the S1's, which tunes both bed zones. Its `PRINT_START` and `PRINT_END` don't know about the S1's second bed zone.
+- **Leave `flsun_macros` off.** DeltaKit Macros can be installed on the S1s, but doesn't handle their second bed zone yet. Its `PID_BED` would replace the S1's, which tunes both bed zones. Its `PRINT_START` and `PRINT_END` don't know about the S1's second bed zone.
 - **The other plugins** haven't been checked against the S1. The ones that run only on the Linux board (timelapse, remote screen, theme, Fluidd, diehard-pushraker) should work as on the T1. DeltaKit AFC hasn't been looked at for the S1.
 - **HelixScreen** is set up for the S1's 1024x600 screen, from FLSun's firmware files only: see [HelixScreen on the S1](#helixscreen-on-the-s1-and-s1-pro-experimental). Try it last, with ssh working first.
 
@@ -49,7 +49,7 @@ If you try it on an S1:
 - **FLSun's 2022 Moonraker is too old** for DeltaKit Updater's Moonraker component, so the installer installs [DeltaKit Moonraker](https://github.com/DIEHARDave/deltakit-moonraker#flsun-v400-speeder-pad) first. On the V400 that builds Python 3.13 on the printer: allow an hour or more.
 - **The clock and git fixes** below are for the T1's Debian 10 image. Ubuntu's own time service and git work, so they're skipped.
 
-**Only some plugins are offered on the V400:** `deltakit-moonraker`, `deltakit-klipper`, `flsun_theme`, `deltakit-timelapse`, `diehard-pushraker` and `helixscreen` ([HelixScreen on the V400](#helixscreen-on-the-v400)). The others depend on the T1's and S1's screen or system image, or haven't been checked on a V400 yet, so they aren't listed there. Each plugin's printers are in its `deltakit_models` option in [extra_plugins.moonraker.conf](extra_plugins.moonraker.conf).
+**All the plugins are offered on the V400**, including `helixscreen` ([HelixScreen on the V400](#helixscreen-on-the-v400)), and `deltakit_usbnic` is for the V400 only. Each plugin's printers are in its `deltakit_models` option in [extra_plugins.moonraker.conf](extra_plugins.moonraker.conf).
 
 **FLSun's Super Racer isn't supported yet,** nor are the Speeder Pad's other printers. The installer stops on them before changing anything. If yours is a V400 and is refused, run it as `FLSUN_KLIPPER_MODEL=v400 ~/deltakit-updater/install.sh`.
 
@@ -98,7 +98,7 @@ The plugin list is [extra_plugins.moonraker.conf](extra_plugins.moonraker.conf):
 | `deltakit-timelapse` | [DeltaKit Timelapse](https://github.com/DIEHARDave/deltakit-timelapse): timelapse videos in Mainsail with no need for FLSun phone app to retrive videos. |
 | `deltakit-remotescreen` | [DeltaKit Remote Screen](https://github.com/DIEHARDave/deltakit-remotescreen): view and control the touchscreen from a browser at `http://<printer-ip>/screen/` |
 | `flsun_notify` | **Retired**, use `diehard-pushraker`. [FLSUN_notify](https://github.com/DIEHARDave/FLSUN_notify) is archived. It keeps working where it's installed, and it stays listed there so you can turn it off: set `flsun_notify: no` and `diehard-pushraker: yes`. Once removed, it is no longer listed. |
-| `flsun_macros` | [DeltaKit Macros](https://github.com/DIEHARDave/deltakit-macros): `PRINT_START` and `PRINT_END` (heat soak and Z offset per material, a bed mesh per bed temperature, a prime line), pause at layer (`SET_PAUSE_AT_LAYER`), and macros for filament, PID tuning and the chamber light. The Orca profile below needs it. T1 only for now: leave it off on the S1s ([why](#the-s1-and-s1-pro-experimental)). |
+| `flsun_macros` | [DeltaKit Macros](https://github.com/DIEHARDave/deltakit-macros): `PRINT_START` and `PRINT_END` (heat soak and Z offset per material, a bed mesh per bed temperature, a prime line), pause at layer (`SET_PAUSE_AT_LAYER`), and macros for filament, PID tuning and the chamber light. The Orca profile below needs it. For the T1, S1 and V400; on the S1s, [read this first](#the-s1-and-s1-pro-experimental). |
 | `flsun_theme` | [DeltaKit Theme](https://github.com/DIEHARDave/deltakit-theme): FLSun's theme (logo and backgrounds) for Mainsail, and as the FLSUN theme in Fluidd; your previous theme folders are backed up and put back when you disable it |
 | `fluidd` | [Fluidd](https://github.com/fluidd-core/fluidd) at `http://<printer-ip>:81`, beside Mainsail on port 80, from Fluidd's own releases. Both show the same cameras, and DeltaKit Remote Screen's `/screen/` works in both. The `WEB` macro swaps the two ports; see [Mainsail or Fluidd on port 80](#mainsail-or-fluidd-on-port-80). |
 | `deltakit-moonraker` | [DeltaKit Moonraker](https://github.com/DIEHARDave/deltakit-moonraker): current upstream Moonraker in place of FLSun's 2023 version, updated from the update manager afterwards. It installs Python 3.13 beside the system's 3.7 and puts back the compiler FLSun removed. The install takes about 10 minutes, and Moonraker is down for the last minute. |
