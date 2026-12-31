@@ -61,7 +61,9 @@ If you try it on an S1:
 
 ### If you can't SSH into the Speeder Pad
 
-Installing needs SSH as `pi`. On a Speeder Pad whose password you don't have — a used V400 the previous owner changed, or one with SSH switched off — you can turn SSH back on from a USB stick, because FLSun's image runs an unsigned `update.bin` from the stick as root at boot. This is only for a printer you own.
+Installing needs SSH as `pi`. **Try FLSun's default passwords first:** `ssh pi@<printer-ip>` with `flsun_123` (V1.4 image), then `flsun` (older images).
+
+If neither works, use a USB stick. On a Speeder Pad whose password you don't have — a used V400 the previous owner changed, or one with SSH switched off — you can turn SSH back on from a USB stick, because FLSun's image runs an unsigned `update.bin` from the stick as root at boot. This is only for a printer you own.
 
 1. Download [**`update.bin`**](https://github.com/DIEHARDave/deltakit-updater/raw/main/tools/v400-ssh-enable/update.bin) and copy it to the top folder of a FAT32 USB stick. Keep the name exactly `update.bin`.
 2. Plug the stick into the Speeder Pad and turn the printer off and on.

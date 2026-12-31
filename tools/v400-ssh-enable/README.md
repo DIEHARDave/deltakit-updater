@@ -5,6 +5,9 @@ you own but can't log into — a used pad whose previous owner changed the
 password, or one with SSH switched off. DeltaKit's install needs SSH as `pi`;
 this gets you in.
 
+Try FLSun's default passwords for `pi` first: `flsun_123` (V1.4 image), then
+`flsun` (older images). You only need this if neither works.
+
 ## How it works
 
 FLSun's Speeder Pad image ships `/sbin/cfgguard`, which runs at every boot as
